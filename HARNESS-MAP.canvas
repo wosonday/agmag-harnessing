@@ -1,0 +1,258 @@
+{
+  "nodes": [
+    {
+      "id": "grp-modes",
+      "type": "group",
+      "x": 0,
+      "y": 0,
+      "width": 760,
+      "height": 500,
+      "color": "5",
+      "label": "1. Core Rules & Operating Modes (v4.2)"
+    },
+    {
+      "id": "n-agents-tutorial",
+      "type": "file",
+      "file": "AGENTS-TUTORIAL.md",
+      "x": 30,
+      "y": 40,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "n-agm-team",
+      "type": "file",
+      "file": "docs/AGM-TEAM.md",
+      "x": 390,
+      "y": 40,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "n-direct-mode",
+      "type": "file",
+      "file": "docs/DIRECT-MODE.md",
+      "x": 30,
+      "y": 195,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "n-bot-ceo",
+      "type": "file",
+      "file": "BOT-CEO.md",
+      "x": 390,
+      "y": 195,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "n-docs-readme",
+      "type": "file",
+      "file": "docs/README.md",
+      "x": 30,
+      "y": 350,
+      "width": 340,
+      "height": 120
+    },
+    {
+      "id": "n-starter-tpl",
+      "type": "file",
+      "file": "templates/AGENTS.md",
+      "x": 390,
+      "y": 350,
+      "width": 340,
+      "height": 120
+    },
+    {
+      "id": "grp-models",
+      "type": "group",
+      "x": 840,
+      "y": 0,
+      "width": 760,
+      "height": 500,
+      "color": "4",
+      "label": "2. Model & Role Routing (Free + Codex + Agy Medium / Substitute CEO)"
+    },
+    {
+      "id": "n-opencode",
+      "type": "file",
+      "file": "docs/OPENCODE-WORKERS-REVIEWER.md",
+      "x": 870,
+      "y": 40,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "n-agy",
+      "type": "file",
+      "file": "docs/AGY-GEMINI-OPUS.md",
+      "x": 1230,
+      "y": 40,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "n-codex",
+      "type": "file",
+      "file": "docs/CODEX-ENGINEERING.md",
+      "x": 870,
+      "y": 195,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "n-claude",
+      "type": "file",
+      "file": "docs/CLAUDE-ARCHITECT-CEO.md",
+      "x": 1230,
+      "y": 195,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "n-gemini-api",
+      "type": "file",
+      "file": "docs/GEMINI-API-CLI.md",
+      "x": 870,
+      "y": 350,
+      "width": 340,
+      "height": 120
+    },
+    {
+      "id": "n-copilot-git",
+      "type": "file",
+      "file": "docs/COPILOT-GIT.md",
+      "x": 1230,
+      "y": 350,
+      "width": 340,
+      "height": 120
+    },
+    {
+      "id": "grp-verify",
+      "type": "group",
+      "x": 0,
+      "y": 580,
+      "width": 760,
+      "height": 360,
+      "color": "2",
+      "label": "3. Verification Layers (Lint, Bombadil, TLA+, Lean 4) & Skills"
+    },
+    {
+      "id": "n-layers",
+      "type": "file",
+      "file": "docs/VERIFICATION-LAYERS.md",
+      "x": 30,
+      "y": 620,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "n-guardrails",
+      "type": "file",
+      "file": "docs/ESLINT-CI-GUARDRAILS.md",
+      "x": 390,
+      "y": 620,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "n-skills",
+      "type": "file",
+      "file": "docs/SKILL-ROUTING.md",
+      "x": 30,
+      "y": 780,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "n-lint",
+      "type": "file",
+      "file": "docs/HARNESS-LINT.md",
+      "x": 390,
+      "y": 780,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "grp-runtime",
+      "type": "group",
+      "x": 840,
+      "y": 580,
+      "width": 760,
+      "height": 360,
+      "color": "6",
+      "label": "4. Runtime Infrastructure (agm 0.12.0 + herdr-core + Win/WSL)"
+    },
+    {
+      "id": "n-herdr",
+      "type": "file",
+      "file": "HERDR-CORE-BOT.md",
+      "x": 870,
+      "y": 620,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "n-agm-guide",
+      "type": "file",
+      "file": "docs/AGM-0.4.0-GUIDE.md",
+      "x": 1230,
+      "y": 620,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "n-win-runtime",
+      "type": "file",
+      "file": "docs/WINDOWS-AGENT-RUNTIME.md",
+      "x": 870,
+      "y": 780,
+      "width": 340,
+      "height": 130
+    },
+    {
+      "id": "n-rotation",
+      "type": "file",
+      "file": "docs/CONTEXT-ROTATION.md",
+      "x": 1230,
+      "y": 780,
+      "width": 340,
+      "height": 130
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-modes-models",
+      "fromNode": "grp-modes",
+      "fromSide": "right",
+      "toNode": "grp-models",
+      "toSide": "left",
+      "label": "assigns roles & models"
+    },
+    {
+      "id": "e-modes-verify",
+      "fromNode": "grp-modes",
+      "fromSide": "bottom",
+      "toNode": "grp-verify",
+      "toSide": "top",
+      "label": "enforces gates & skills"
+    },
+    {
+      "id": "e-models-runtime",
+      "fromNode": "grp-models",
+      "fromSide": "bottom",
+      "toNode": "grp-runtime",
+      "toSide": "top",
+      "label": "runs via agm / hc / win-wsl"
+    },
+    {
+      "id": "e-verify-runtime",
+      "fromNode": "grp-verify",
+      "fromSide": "right",
+      "toNode": "grp-runtime",
+      "toSide": "left",
+      "label": "locks skills (--skills) & receipts"
+    }
+  ]
+}
