@@ -1,8 +1,8 @@
 # `agm` 0.12.0 — Hướng dẫn vận hành hiện hành
 
-> **Bản hiện hành:** **`agm` (`agmag`) v0.12.0** (schema SQLite **v15**). Tài liệu này chỉ giữ quy trình cài đặt, cấu hình và lệnh đang có hiệu lực. Toàn bộ lịch sử nâng cấp và các cơ chế cũ từ `0.4.0` đến `0.11.4` (khóa thư mục `mkdir` 60 s, `regate_after_docs` đã bỏ, chi tiết migration v6–v14) đã tách sang [docs/superpowers/agm-release-history.md](superpowers/agm-release-history.md).
+> **Bản hiện hành:** **`agm` (`agmag`) v0.12.0** (schema SQLite **v15**). Tài liệu này chỉ giữ quy trình cài đặt, cấu hình và lệnh đang có hiệu lực. Toàn bộ lịch sử nâng cấp và các cơ chế cũ từ `0.4.0` đến `0.11.4` (khóa thư mục `mkdir` 60 s, `regate_after_docs` đã bỏ, chi tiết migration v6–v14) đã tách sang [archive/superpowers/agm-release-history.md](../archive/superpowers/agm-release-history.md).
 >
-> Thiết kế lịch sử gốc: [Phase 1](superpowers/plans/2026-11-22-agm-mcp-branch-phase1.md) · [Phase 2](superpowers/specs/2026-11-30-agm-phase2-workflow-design.md) · [Phase 3](superpowers/specs/2026-11-30-agm-phase3-skills-mcp-design.md) · [Phase 4](superpowers/specs/2026-11-30-agm-phase4-design.md#scope) · [Spec ready/lock](superpowers/specs/2026-12-08-agm-ready-verdict-and-lock-spec.md).
+> Thiết kế lịch sử gốc: [Phase 1](../archive/superpowers/plans/2026-11-22-agm-mcp-branch-phase1.md) · [Phase 2](../archive/superpowers/specs/2026-11-30-agm-phase2-workflow-design.md) · [Phase 3](../archive/superpowers/specs/2026-11-30-agm-phase3-skills-mcp-design.md) · [Phase 4](../archive/superpowers/specs/2026-11-30-agm-phase4-design.md#scope) · [Spec ready/lock](../archive/superpowers/specs/2026-12-08-agm-ready-verdict-and-lock-spec.md).
 
 ---
 

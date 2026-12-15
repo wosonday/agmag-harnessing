@@ -1,9 +1,13 @@
 """Tests for starter templates/AGENTS.md, check_brief.py, check_review.py, and ratchet_report.py."""
 
+from datetime import date
+import io
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "templates"))
@@ -12,7 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from check_brief import get_tier as brief_get_tier, validate_brief_text
 from check_review import ALLOWED_CLASSES, infer_round, validate_review_text
 from harness_routing import CODE_HYGIENE, get_tier as routing_get_tier
-from ratchet_report import scan_reviews
+from ratchet_report import main as ratchet_main, scan_experience, scan_logs, scan_reviews
 
 
 class TemplateStarterTests(unittest.TestCase):
@@ -151,6 +155,71 @@ class RatchetReportTests(unittest.TestCase):
             report = scan_reviews(reviews, threshold=2)
             flagged = {entry["class"] for entry in report["pushdown_candidates"]}
             self.assertEqual(flagged, {"try-except-in-tests", "security"})
+
+    def test_scan_logs_aggregates_friction_and_rework(self):
+        with TemporaryDirectory(prefix="harness-ratchet-logs-") as tmp:
+            logs = Path(tmp)
+            (logs / "t1.md").write_text("friction: brief-ambiguous\nrework: 2\n", encoding="utf-8")
+            (logs / "t2.md").write_text("friction: brief-ambiguous\nretries: 1\n", encoding="utf-8")
+            (logs / "t3.md").write_text("friction: wrong-tier\nrework: 0\n", encoding="utf-8")
+            report = scan_logs(logs, threshold=2)
+            self.assertEqual(report["logs_scanned"], 3)
+            self.assertEqual(report["total_rework_rounds"], 3)
+            self.assertEqual(len(report["rework_tasks"]), 2)
+            flagged = [entry["friction"] for entry in report["friction_candidates"]]
+            self.assertEqual(flagged, ["brief-ambiguous"])
+
+    def test_scan_experience_flags_stale_open_entries_only(self):
+        with TemporaryDirectory(prefix="harness-ratchet-exp-") as tmp:
+            exp = Path(tmp) / "experience.md"
+            exp.write_text(
+                "\n".join([
+                    "- EXP-001 · checked: 2026-12-01 · status: open · fresh open",
+                    "- EXP-002 · checked: 2026-10-01 · status: open · old open",
+                    "- EXP-003 · checked: bad-date · status: open · invalid date",
+                    "- EXP-004 · status: open · missing date",
+                    "- EXP-005 · checked: 2026-09-01 · status: pushed-down(script) · already automated",
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            report = scan_experience(exp, ttl_days=30, today=date(2026, 12, 15))
+            self.assertEqual(report["entries_scanned"], 5)
+            self.assertEqual(report["open_count"], 4)
+            self.assertEqual(report["pushed_down_count"], 1)
+            stale_ids = [item["id"] for item in report["stale_entries"]]
+            self.assertEqual(stale_ids, ["EXP-002", "EXP-003", "EXP-004"])
+
+    def test_cli_optional_logs_and_experience_json(self):
+        with TemporaryDirectory(prefix="harness-ratchet-cli-") as tmp:
+            base = Path(tmp)
+            reviews = base / "reviews"
+            logs = base / "logs"
+            reviews.mkdir()
+            logs.mkdir()
+            (reviews / "a-1.md").write_text("class: other\n", encoding="utf-8")
+            (logs / "t1.md").write_text("friction: missing-ref\nrework: 1\n", encoding="utf-8")
+            exp = base / "experience.md"
+            exp.write_text("- EXP-001 · checked: 2026-01-01 · status: open · stale\n", encoding="utf-8")
+
+            out_default = io.StringIO()
+            with patch("sys.stdout", out_default):
+                rc = ratchet_main([str(reviews), "--format", "json"])
+            self.assertEqual(rc, 0)
+            default_data = json.loads(out_default.getvalue())
+            self.assertNotIn("log_friction", default_data)
+            self.assertNotIn("experience", default_data)
+
+            out_full = io.StringIO()
+            with patch("sys.stdout", out_full):
+                rc = ratchet_main([
+                    str(reviews), "--logs", str(logs), "--experience", str(exp), "--format", "json"
+                ])
+            self.assertEqual(rc, 0)
+            full_data = json.loads(out_full.getvalue())
+            self.assertIn("log_friction", full_data)
+            self.assertIn("experience", full_data)
+            self.assertEqual(full_data["log_friction"]["total_rework_rounds"], 1)
+            self.assertEqual(full_data["experience"]["stale_entries"][0]["id"], "EXP-001")
 
 
 if __name__ == "__main__":

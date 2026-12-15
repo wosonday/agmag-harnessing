@@ -1,6 +1,6 @@
 # `agm` Release History Archive (`0.4.0` → `0.11.4`)
 
-> Archived changelog and historical design context split out of [docs/AGM-0.4.0-GUIDE.md](../AGM-0.4.0-GUIDE.md) so the operational guide stays concise and focused on `agm 0.12.0`.
+> Archived changelog and historical design context split out of [docs/AGM-0.4.0-GUIDE.md](../../docs/AGM-0.4.0-GUIDE.md) so the operational guide stays concise and focused on `agm 0.12.0`.
 
 ## `0.4.0` – `0.4.1` (Phase 1: `agm branch`, `agm mcp`, Ready Guard)
 

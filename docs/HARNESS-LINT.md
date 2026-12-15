@@ -33,14 +33,14 @@ For machine-readable output, run `python -B scripts/lint_harness.py --format jso
 
 Scans every `.md` under the root except `.git`, `.wt`, `.agents`, `.obsidian`, `.opencode`, `.ua`, `.venv`, `.venv-windows`, `.pytest_cache`, `.ruff_cache`, `outputs`, `dist`, `target`, `node_modules`, `__pycache__`. Opening the tutorial as a vault excludes only Obsidian's settings and plugins; ordinary notes in the scanned tree are still checked. Fenced/inline code examples are not treated as live links/headings. Symlinks outside ignored directories fail without reading their target tree.
 
-Obsolete-model checks exclude history under `docs/superpowers/` and `docs/reviews/` so past designs and dated review records can keep retired IDs verbatim; **Markdown, links and secret patterns are still checked**. Current defaults belong only in operational guides.
+Obsolete-model checks exclude history under `archive/superpowers/`, `docs/superpowers/`, and `docs/reviews/` so past designs and dated review records can keep retired IDs verbatim; **Markdown, links and secret patterns are still checked**. Current defaults belong only in operational guides.
 
 ## 3. Machine-Checkable Routing Contracts
 
 - [OPENCODE-WORKERS-REVIEWER.md](OPENCODE-WORKERS-REVIEWER.md) uses `harness:routing`.
 - [SKILL-ROUTING.md](SKILL-ROUTING.md) uses `harness:skill-routing` for the approved phase workflows, including distinct review request, execution and feedback roles. Removing the guide or weakening a route fails lint.
 - [ESLINT-CI-GUARDRAILS.md](ESLINT-CI-GUARDRAILS.md) uses `harness:code-hygiene` to lock minimal `try/except` (core boundaries only, banned in tests), zero dead/redundant code, reuse-first abstraction, clear English verb-first/consistent function naming, and no lint-bypass directives in diffs.
-- [VERIFICATION-LAYERS.md](VERIFICATION-LAYERS.md) uses `harness:enforcement-map` (binding every `CODE_HYGIENE` rule to a deterministic enforcer or counting against `RESIDUAL_BUDGET = 3`) and `harness:verification` (locking deterministic Audit ownership, explicit comparison bases, pre-install guards, and non-skipping full gates).
+- [VERIFICATION-LAYERS.md](VERIFICATION-LAYERS.md) uses `harness:enforcement-map` (binding every `CODE_HYGIENE` rule to a deterministic enforcer or counting against `RESIDUAL_BUDGET = 2`) and `harness:verification` (locking deterministic Audit ownership, explicit comparison bases, pre-install guards, and non-skipping full gates).
 - [WINDOWS-AGENT-RUNTIME.md](WINDOWS-AGENT-RUNTIME.md) uses `harness:account-lanes` to lock the Windows (`win`) and WSL (`wsl`) role lanes for `agy` and Codex, same-model cross-environment fallback, model-family review independence, Windows-only `BRANCHES.md` writes, and shared `.agents/memory/`.
 - *(Note: [NVIDIA-BACKGROUND.md](NVIDIA-BACKGROUND.md) is an optional non-mandatory appendix; its model IDs are still checked by `MODEL002`/`MODEL003`, but it is not a required policy block.)*
 - `contract()` validates columns 1–2 only; column 3 explanatory notes are not enforced by lint. Start/end markers must be standalone, ordered and unique outside fences. Deleting a table, omitting rows, duplicating roles or hiding markers in examples cannot pass.

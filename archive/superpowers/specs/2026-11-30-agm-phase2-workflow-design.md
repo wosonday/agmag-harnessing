@@ -1,7 +1,7 @@
 # agm Phase 2 — durable workflow engine, deterministic gate, `agm log --grep` — design
 
-Status: shipped in **agm 0.6.0**. This design records the decisions of 2026-11-30; see the [workflow guide](../../AGM-0.4.0-GUIDE.md#102-agm-workflow-engine-bền-vững-trong-daemon-060) for usage.
-Phase 1 shipped as [0.4.0](../../AGM-0.4.0-GUIDE.md); 0.4.1 and 0.5.0 added the review guard, `agm_approval_check`, schema v5
+Status: shipped in **agm 0.6.0**. This design records the decisions of 2026-11-30; see the [workflow guide](../../../docs/AGM-0.4.0-GUIDE.md#102-agm-workflow-engine-bền-vững-trong-daemon-060) for usage.
+Phase 1 shipped as [0.4.0](../../../docs/AGM-0.4.0-GUIDE.md); 0.4.1 and 0.5.0 added the review guard, `agm_approval_check`, schema v5
 (`approval_grants`) and the `interactive_ctx_*` thresholds (see `CHANGELOG.md`).
 Implementation plan in the `agmag` source repository: `docs/superpowers/plans/2026-11-30-agm-phase2-workflow-plan.md`.
 

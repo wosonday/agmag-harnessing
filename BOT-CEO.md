@@ -27,16 +27,13 @@ Khi dự án lớn có nhiều mảng nghiệp vụ, gom hết vào 1 phiên đi
 
 ## 2. Phân vai trong chế độ BOT-CEO
 
-Chi tiết đầy đủ về model, phân quyền bộ nhớ và Ponytail nằm tại [AGENTS-TUTORIAL.md](AGENTS-TUTORIAL.md). Chọn skill theo [giai đoạn, vai và loại việc](docs/SKILL-ROUTING.md), không dùng Ponytail thay workflow. Tóm tắt vận hành theo lane:
+Chi tiết đầy đủ về model, phân quyền bộ nhớ và Ponytail dùng chung theo [bảng vai trò & giới hạn quyền](AGENTS-TUTORIAL.md#11-bảng-vai-trò--giới-hạn-quyền) và [SKILL-ROUTING.md](docs/SKILL-ROUTING.md). Bảng dưới đây chỉ ghi phần riêng khi bật chế độ đa lane:
 
-| Vai trò | Công cụ / Model | Ponytail | Quyền bộ nhớ & Phạm vi |
+| Vai trò | Công cụ / Model | Ponytail | Quyền & Phạm vi đặc thù đa lane |
 |---|---|---|---|
-| **BOT-CEO (theo lane)** | Claude Code (`claude-opus-5-5` / `claude-fable-5-2`); **`agy` lane `win` thay thế khi Claude hết quota** (`claude-opus-5-5-high` → `gemini-4-neon-high` / `gemini-pro-orchestrator-argon`) | `lite` / `off` | Điều phối, phân bổ ngân sách, viết Brief, giữ `wip`/`ready` trên `win`; **Approve, publish, update** `.agents/memory/published/` & batch `/understand` |
-| **Antigravity (`agy`)** | 2 lane (`win` tương tác: Opus High Co-Arch / Senior Reviewer, Argon harness, triển khai worktree; `wsl` headless: reviewer, docs, research) | Thiết kế `off` / `lite`; triển khai/review `full` | Triển khai chính xác tối thiểu; **Propose, review, flag conflicts** vào `.agents/memory/inbox/` (không tự duyệt code của mình; dùng chung `.agents/memory/` giữa `win`/`wsl`) |
-| **Codex (Dev / Reviewer)** | `openai/gpt-6.1-sol` (2 lane: `win` tương tác engineering khó; `wsl` headless `codex exec` review sâu / gate Linux / thợ mạnh dự phòng) | `full` | Engineering khó / patch nhỏ / review sâu correctness, security, test, perf; **Propose, write task findings** (Codex `win`/`wsl` vẫn cùng họ model) |
-| **Workers & Reviewer** | [OpenCode Free](docs/OPENCODE-WORKERS-REVIEWER.md) cho `explore`/`worker-fast` (tệp lá); Codex WSL & `agy` effort `medium` (`gemini-4-hydrogen-medium`) cho bậc `vừa`/`mạnh`. Agy WSL rà độc lập (Codex chỉ đọc làm dự phòng khác họ), script/CI kiểm tra tự động. | Phạm vi riêng theo brief; chỉ dùng đúng skill Brief giao | Giữ đúng `files_allowed` và ghi kết quả + `skills_applied:` vào `.agents/log/<ID>.md` |
-| **Docs & Báo cáo cuối** | `agy`: `gemini-4-hydrogen-low` cho báo cáo ngắn, `gemini-4-hydrogen-medium` cho tài liệu dài | — | Cập nhật docs & `.agents/reports/<ID>.md` sau Reviewer, trước `copilot-git` |
-| **Bot GIT** | GitHub Copilot CLI (`copilot-git`, đúng 1 phiên) | — | Merge tuần tự đúng `head` SHA, chạy Audit hậu merge, chặn nhánh non-CEO sửa `published/`/`.ua/`, dọn worktree |
+| **BOT-CEO (theo lane)** | Claude Code (`claude-opus-5-5` / `claude-fable-5-2`); **`agy` lane `win` thay thế khi Claude hết quota** (`claude-opus-5-5-high` → `gemini-4-neon-high` / `gemini-pro-orchestrator-argon`) | `lite` / `off` | Điều phối lane, phân bổ ngân sách, viết Brief, giữ `wip`/`ready` trên `win`; **duy nhất Approve, publish, update** `.agents/memory/published/` & batch `/understand` |
+| **Bot GIT** | GitHub Copilot CLI (`copilot-git`, đúng 1 phiên) | — | Merge tuần tự đúng `head` SHA vào `main`, chạy Audit hậu merge, chặn nhánh non-CEO sửa `published/`/`.ua/`, dọn worktree |
+| **Các vai còn lại (Codex / Agy / Workers / Docs / Audit)** | Theo [AGENTS-TUTORIAL.md §1.1](AGENTS-TUTORIAL.md#11-bảng-vai-trò--giới-hạn-quyền) | Theo [SSOT Ponytail](AGENTS-TUTORIAL.md#12-chính-sách-ponytail-theo-agent-ssot) | Mỗi lane tự giữ worktree `.wt/<lane>--<slug>`, không đọc sâu mã lane khác không chung hotspot |
 
 *Lưu ý:* Với tác vụ ngoài code (PDF/ảnh/log dài, `transcribe`, `deep-research`), dùng **`gemini-api`** ([docs/GEMINI-API-CLI.md](docs/GEMINI-API-CLI.md)) trên `GEMINI_API_KEY` riêng. Nhánh thí nghiệm [NVIDIA nền](docs/NVIDIA-BACKGROUND.md) là tùy chọn không bắt buộc.
 
@@ -91,8 +88,7 @@ agm branch get <lane>/<slug> --file /abs/BRANCHES.md
 ```
 
 - Agent có MCP server `agm` dùng `agm_branch_update` (`branches_file` tuyệt đối) / `agm_branch_get`.
-- Khóa là khóa tệp cấp hệ điều hành (`branches.lock` qua `File::try_lock` từ `agm 0.10.2`) cạnh `BRANCHES.md` (đã `.gitignore`); tiến trình chết được kernel nhả khóa tức thì (`0 s`, không còn thu hồi 60 s như bản `<= 0.9.0`), và **cấm `mkdir`/`rmdir` khóa tay**. Lưu ý khóa Windows và WSL trên `/mnt/*` không loại trừ nhau: **chỉ lane `win` được ghi `BRANCHES.md`**, còn lane `wsl` báo trạng thái về quản lý qua `agm.exe send` ([lane `win`/`wsl`](docs/WINDOWS-AGENT-RUNTIME.md#15-parallel-windows-and-wsl-lanes-win-and-wsl)). Terminal vai `worker` bị từ chối ghi.
-- **Guard `ready` (`agm 0.12.0`):** `agm` kiểm SHA hợp lệ, worktree sạch, HEAD khớp `head`, tệp review đã commit, và (khi bật) `require_verdict` + `audit_receipts`/`lane_receipts`. Chi tiết đầy đủ tại [docs/AGM-0.4.0-GUIDE.md §4.4](docs/AGM-0.4.0-GUIDE.md#44-bảo-vệ-status-ready).
+- **Khóa tệp & guard `ready`:** Chỉ lane `win` ghi `BRANCHES.md` qua `agm` (OS lock `branches.lock`, cấm `mkdir` tay; worker bị từ chối). Guard `ready` kiểm SHA, worktree sạch, verdict và receipts theo [docs/AGM-0.4.0-GUIDE.md §2](docs/AGM-0.4.0-GUIDE.md#2-agm-branch-sổ-branchesmd--guard-status-ready) và [§4.4](docs/AGM-0.4.0-GUIDE.md#44-bảo-vệ-status-ready).
 
 ---
 
@@ -118,7 +114,7 @@ agm branch get <lane>/<slug> --file /abs/BRANCHES.md
 7. **Chốt Shared Memory & Đồ thị (sau merge):**
    - Duyệt `.agents/memory/inbox/` (proposals từ Codex/Agy và conflict flags từ Agy) + đối chiếu nhật ký `agm log` / `.agents/log/` → gộp tri thức dài hạn vào `.agents/memory/published/` (ghi `enforced_by:` cho invariants và `checked:`/`status:` cho gotchas nếu áp dụng), **xóa tệp đã xử lý trong `inbox/`**, cập nhật `HANDOFF.md` (≤ 30 dòng).
    - Nếu repo dùng UA và có thay đổi cấu trúc/module lớn, chạy batch incremental `/understand` trên `main` và commit `.ua/`.
-   - Cuối sprint: chạy `agm ratchet report` (hoặc `templates/ratchet_report.py` khi không dùng `agm`) cùng `/ponytail-debt` để `argon-advisor` đề xuất `type: pushdown` (Lớp 7 → Lớp 1–6) vào `inbox/` và chốt nợ kỹ thuật vào `published/gotchas.md`. **Ratchet 2 chiều:** hễ đã đẩy luật xuống linter/test/gate thì xóa luôn dòng nhắc văn xuôi dư thừa khỏi `AGENTS.md` / prompt thợ.
+   - Cuối sprint: chạy `agm ratchet report` (hoặc `python -B templates/ratchet_report.py .agents/reviews --logs .agents/log --experience .agents/memory/published/experience.md`) cùng `/ponytail-debt` để `argon-advisor` đề xuất `type: pushdown` (Lớp 7 → Lớp 1–6) vào `inbox/` và chốt nợ kỹ thuật vào `published/gotchas.md` / `published/experience.md`. **Ratchet 2 chiều + Mini-Eval:** hễ đã đẩy luật xuống linter/test/gate thì xóa luôn prose dư thừa khỏi `AGENTS.md` / prompt thợ; mọi chỉnh sửa skill/prompt ở Lớp 7 phải giữ trần ngân sách prompt và đối chiếu trước/sau trên 2–3 ca lỗi thật ([VERIFICATION-LAYERS.md §3](docs/VERIFICATION-LAYERS.md#3-downward-ratchet-gardener-loop--memory-format)).
 
 ---
 

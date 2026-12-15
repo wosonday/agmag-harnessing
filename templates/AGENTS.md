@@ -6,7 +6,8 @@ Copy to a target repository root as `AGENTS.md` (keep strictly `<= 80` lines).
 
 - **Worker / Reviewer runtime budget (`< 3k` tok overhead):** Preload **only** this `AGENTS.md`, `.agents/tasks/<ID>.md`, the exact `SKILL.md` files resolved in `skill_refs:` (assigned by Architect, CEO, or Reviewer `required_skills:` via Brief; enforced by `agm mcp --role worker --skills <csv>` or headless `read` allowlist), target `files_allowed`, and exact items cited in `refs:`. Record `skills_applied:` in `.agents/log/<ID>.md`.
 - **On-demand reference manuals (DO NOT preload in worker/reviewer turns):** `AGENTS-TUTORIAL.md` (global rules), `docs/VERIFICATION-LAYERS.md` (7 layers, ratchet, TLA+ playbook), `docs/ESLINT-CI-GUARDRAILS.md` (lint specs), and `docs/SKILL-ROUTING.md` (skill matrix). Consult only when authoring briefs, configs, or resolving a specific rule.
-- **Project memory (CEO-published only):** `.agents/memory/published/decisions.md`, `.agents/memory/published/invariants.md`, `.agents/memory/published/gotchas.md`; session handoff (`<= 30` lines): `.agents/memory/HANDOFF.md`.
+- **Project memory (CEO-published only):** `.agents/memory/published/decisions.md`, `.agents/memory/published/invariants.md`, `.agents/memory/published/gotchas.md`, optional `experience.md` (`EXP-xxx`, 30d TTL); session handoff (`<= 30` lines): `.agents/memory/HANDOFF.md`.
+- **Task log (`.agents/log/<ID>.md`):** keep `<= 300` words; optionally record `friction:` (`brief-ambiguous|wrong-tier|context-bloat|tool-error|gate-false-positive|missing-ref|skill-mismatch`) and `rework: <n>` when retries occur.
 
 ## Coordination (`agm` + `hc`) & Permissions
 
@@ -19,6 +20,6 @@ Copy to a target repository root as `AGENTS.md` (keep strictly `<= 80` lines).
 
 ## Deterministic Gates & Residual Judgment
 
-- **Run before reporting done:** `<PROJECT_LINT_CMD>`, `<PROJECT_TYPECHECK_CMD>`, `<PROJECT_TEST_CMD>`, and `scripts/check_guardrails.py`. Treat gate failures (`file:line` diagnostics) as authoritative; **never** suppress lint/type/test checks or edit lint/CI configs on feature branches (enforced deterministically by the gate).
-- **Boundary `try/except` (`try/catch`) & naming (Layer 7):** Limit `try/except` to I/O, external parsing, orchestrator isolation, OS cleanup, and UI edges (forbidden in pure domain logic and tests); use English verb-first semantic names (`get`, `create`, `calculate`, `validate`, `is`/`has`/`can`/`should`) and reuse existing helpers over speculative wrappers.
+- **Run before reporting done:** `<PROJECT_LINT_CMD>`, `<PROJECT_TYPECHECK_CMD>`, `<PROJECT_TEST_CMD>`, and `scripts/check_guardrails.py` (with `--check-test-try --check-try-boundary` for Python). Treat gate failures (`file:line` diagnostics) as authoritative; **never** suppress lint/type/test checks or edit lint/CI configs on feature branches (enforced deterministically by the gate).
+- **Boundary `try/except` (`try/catch`) & naming (Layer 7):** Limit `try/except` to I/O, external parsing, orchestrator isolation, OS/process cleanup, and UI edges marked `# boundary: io|parse|orchestration|process|ui` (forbidden in `domain/**` and tests); use English verb-first semantic names (`get`, `create`, `calculate`, `validate`, `is`/`has`/`can`/`should`) and reuse existing helpers over speculative wrappers.
 - **Opt-in advanced verification (see `docs/VERIFICATION-LAYERS.md` §6):** **Bombadil** (Layer 3/5) for stateful Web/TUI temporal invariants; **TLA+ / TLC** (Layer 4) for event-ordering, retry, payment, queue, workflow, or lock risks (reproduce every counterexample as a failing test before fixing); **Lean 4** (Layer 4) for unbounded pure math/accounting/rule-soundness proofs (zero `sorry`/`axiom`, paired with differential tests). Skip all three for simple CRUD/static UI.

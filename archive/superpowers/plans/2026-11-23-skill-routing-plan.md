@@ -1,6 +1,6 @@
 # Phase and Role Skill Routing Implementation Plan
 
-> Historical implementation plan. The resulting [skill routing guide](../../SKILL-ROUTING.md) is the entry point for dispatch; the constraints below describe the original rollout.
+> Historical implementation plan. The resulting [skill routing guide](../../../docs/SKILL-ROUTING.md) is the entry point for dispatch; the constraints below describe the original rollout.
 
 **Goal:** Restore workflow and domain skill selection without letting Ponytail suppress it.
 

@@ -3,7 +3,7 @@
 
 This directory specifies startup commands, permission boundaries, `agm`/`hc` usage, and quota-saving practices for each model/CLI in [AGENTS-TUTORIAL.md](../AGENTS-TUTORIAL.md), [BOT-CEO.md](../BOT-CEO.md), and [HERDR-CORE-BOT.md](../HERDR-CORE-BOT.md).
 
-In the `agent-tutorial` Obsidian vault, start here for a role guide or open [AGENTS-TUTORIAL.md](../AGENTS-TUTORIAL.md) for the shared rules. Approved project decisions live in that project's `.agents/memory/published/`. The dated plans and specs under `superpowers/` record earlier design choices.
+In the `agent-tutorial` Obsidian vault, start here for a role guide or open [AGENTS-TUTORIAL.md](../AGENTS-TUTORIAL.md) for the shared rules. Approved project decisions live in that project's `.agents/memory/published/`. The dated plans and specs under `../archive/superpowers/` record earlier design choices.
 
 ## Index
 
@@ -22,7 +22,7 @@ Start with the [four-role Windows and Ubuntu-D workflow](AGM-TEAM.md) for parall
 | [OPENCODE-WORKERS-REVIEWER.md](OPENCODE-WORKERS-REVIEWER.md) | OpenCode Free, Agy medium, Codex, scripts/CI | OpenCode Free for `explore` and leaf `worker-fast`; Agy effort `medium` and Codex for `worker-mid`/`worker-strong`; Agy/Codex for independent review; strict Brief-only worker skill locking |
 | [NVIDIA-BACKGROUND.md](NVIDIA-BACKGROUND.md) | NVIDIA Kimi, Mistral, Nemotron | **Optional appendix:** read-only background synthesis experiment (prefer `gemini-api` for routine log/doc offloading) |
 | [HARNESS-LINT.md](HARNESS-LINT.md) | Python 3.11+, standard library only | Links/anchors, Markdown structure, model IDs, routing and verification contracts |
-| [AGM-0.4.0-GUIDE.md](AGM-0.4.0-GUIDE.md) | `agm` 0.12.0 (current) | Concise `agm 0.12.0` operational guide (Vietnamese): daemon, OS file lock, `--role`/`--skills` MCP, workflows, `agm gate run`, `agm ratchet report`; older release notes archived in `superpowers/agm-release-history.md` |
+| [AGM-0.4.0-GUIDE.md](AGM-0.4.0-GUIDE.md) | `agm` 0.12.0 (current) | Concise `agm 0.12.0` operational guide (Vietnamese): daemon, OS file lock, `--role`/`--skills` MCP, workflows, `agm gate run`, `agm ratchet report`; older release notes archived in `../archive/superpowers/agm-release-history.md` |
 | [COPILOT-GIT.md](COPILOT-GIT.md) | GitHub Copilot CLI (`copilot`) | **Multi-Lane opt-in (`BOT-CEO.md`):** sequential SHA-verified merger on `main` (not required in default 4-role mode) |
 | [ESLINT-CI-GUARDRAILS.md](ESLINT-CI-GUARDRAILS.md) | ESLint (`--max-warnings 0`), Ruff + `pyright`/`mypy`, Clippy & `scripts/check_guardrails.py` | **Layer 2 SSOT:** locks `harness:code-hygiene`, blocks TS/Python/Rust suppressions and config tampering before CI install, enforces module boundaries, and checks test `try/except` via AST |
 | [VERIFICATION-LAYERS.md](VERIFICATION-LAYERS.md) | Layers 1–7: Lint, **Bombadil**, **TLA+/TLC**, **Lean 4**, Ratchet | **Verification & rule-formalization SSOT:** maps `harness:enforcement-map` (`RESIDUAL_BUDGET`), `harness:verification`, `agm` vs Python tooling ownership, and clear playbooks for Lint, Bombadil UI property fuzzing, TLA+/TLC, and Lean 4 |

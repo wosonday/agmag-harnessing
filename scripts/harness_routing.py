@@ -57,7 +57,7 @@ CODE_HYGIENE = {
     "lint-bypass-directives": "forbidden-in-diff",
 }
 ENFORCEMENT = {
-    "try-except-scope": "review",
+    "try-except-scope": "script:check_guardrails.py",
     "try-except-in-tests": "eslint:no-restricted-syntax@tests+script:check_guardrails.py",
     "silent-catch-or-bare-except": "eslint:no-empty+ruff:E722,BLE001",
     "dead-code-and-unused": "eslint:no-unused-vars,no-unreachable+ruff:F,ERA+clippy:dead_code",
@@ -67,7 +67,7 @@ ENFORCEMENT = {
     "lint-bypass-directives": "script:check_guardrails.py+ruff:PGH004,RUF100+clippy:allow_attributes",
 }
 # Ratchet ceiling: may only decrease as Layer 7 rules move down to Layers 1-6.
-RESIDUAL_BUDGET = 3
+RESIDUAL_BUDGET = 2
 assert ENFORCEMENT.keys() == CODE_HYGIENE.keys()
 
 VERIFICATION = {
@@ -151,7 +151,7 @@ BARE_FREE_FLASH = re.compile(r"(?<![\w/-])deepseek-v4\.1-flash-free\b", re.I)
 SECRET = re.compile(r"\b(?:nvapi-[A-Za-z0-9_-]{20,}|sk-(?:ant-api|proj-)[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35})")
 
 
-ARCHIVED_MODEL_PREFIXES = ("docs/superpowers/", "docs/reviews/", "CHANGELOG.md")
+ARCHIVED_MODEL_PREFIXES = ("archive/", "docs/superpowers/", "docs/reviews/", "CHANGELOG.md")
 
 
 def check_model_ids(doc: Document) -> None:

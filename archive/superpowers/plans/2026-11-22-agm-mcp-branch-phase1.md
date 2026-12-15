@@ -1,6 +1,6 @@
 # agm Phase 1 — `agm mcp` (stdio) + `agm branch` (khóa BRANCHES.md) Implementation Plan
 
-> Kế hoạch lịch sử cho `agmag` 0.4.0. Các checkbox bên dưới là danh sách triển khai gốc; để cài bản hiện hành, dùng [hướng dẫn AGM](../../AGM-0.4.0-GUIDE.md#3-cài-đặt-hoặc-nâng-cấp).
+> Kế hoạch lịch sử cho `agmag` 0.4.0. Các checkbox bên dưới là danh sách triển khai gốc; để cài bản hiện hành, dùng [hướng dẫn AGM](../../../docs/AGM-0.4.0-GUIDE.md#3-cài-đặt-hoặc-nâng-cấp).
 
 **Goal:** Cho agent điều phối qua MCP tool có JSON Schema thay vì gõ CLI dễ lỗi trên PowerShell, và cho BOT-CEO/Copilot ghi `BRANCHES.md` dưới khóa nguyên tử tự thu hồi.
 
@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust 2024, `serde_json`, `rusqlite` (qua `Store`), `std::io`, `std::fs`; test bằng `tests/common::FakeHc`, `tempfile`, `CARGO_BIN_EXE_agm`.
 
-**Bản phát hành:** xem [hướng dẫn `agm mcp` và `agm branch` từ 0.4.0](../../AGM-0.4.0-GUIDE.md).
+**Bản phát hành:** xem [hướng dẫn `agm mcp` và `agm branch` từ 0.4.0](../../../docs/AGM-0.4.0-GUIDE.md).
 
 ## Điều chỉnh so với spec (đã chốt trong kế hoạch này)
 

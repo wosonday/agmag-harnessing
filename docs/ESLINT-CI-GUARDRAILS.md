@@ -48,7 +48,7 @@ Enforcing **ESLint (`--max-warnings 0`) + `git diff` bypass checks + hard CI gat
 | `lint-bypass-directives` | `forbidden-in-diff` | No newly added `eslint-disable`, `@ts-ignore`, `@ts-nocheck`, unapproved `# noqa`/`# type: ignore`, or `#[allow(...)]` in feature diffs |
 <!-- harness:code-hygiene:end -->
 
-Allowed `try/except` (`try/catch`) boundaries must stay limited to four core layers:
+Allowed `try/except` (`try/catch`) boundaries must stay limited to four core layers (marked on Python `try:` lines with `# boundary: io|parse|orchestration|process|ui` and enforced deterministically by `scripts/check_guardrails.py --check-try-boundary`, which emits `GUARD007` and bans `try/except` in `domain/**`):
 1. **External I/O & untrusted input parsing:** config loaders, JSON/YAML/CSV/file readers, network/DB boundaries.
 2. **Explicit per-item fault isolation at orchestrator boundaries:** e.g., catching per-task/per-variable failures in a pipeline or writer so one failed unit does not abort independent units.
 3. **OS, process, signal, and resource cleanup:** `KeyboardInterrupt`/signal handling, subprocess management, temp-file cleanup (`finally` / context managers preferred), or OS metric probes.
@@ -309,7 +309,7 @@ jobs:
 
 ### 6.1. Python (Ruff + Typechecker) & Rust (Clippy) Anti-Bloat & Guardrail Rules
 
-For Python repositories, configure Ruff in `pyproject.toml` alongside a strict typechecker (`pyright` or `mypy --strict` — Ruff is not a typechecker) and `scripts/check_guardrails.py --check-test-try` (AST check for test `try/except`):
+For Python repositories, configure Ruff in `pyproject.toml` alongside a strict typechecker (`pyright` or `mypy --strict` — Ruff is not a typechecker), `scripts/check_guardrails.py --check-test-try` (AST check for test `try/except`), and `--check-try-boundary` (AST check requiring `# boundary: io|parse|orchestration|process|ui` and banning `try/except` in `domain/**`):
 
 ```toml
 [tool.ruff.lint]
@@ -343,7 +343,7 @@ max-complexity = 10
 ```
 
 - **Never run `ruff check --fix` blindly across an entire repository:** auto-fix can delete intentional module re-exports or test-monkeypatched imports (when `__all__` or explicit comments are missing). Always inspect `ruff check` output first or declare `__all__` explicitly.
-- **Python diff & AST audit:** `scripts/check_guardrails.py` blocks newly added `# noqa`, `# type: ignore`, `# pyright: ignore`, `[tool.ruff]`/`[tool.mypy]`/`[tool.pyright]`/`[tool.pytest]` edits, and (with `--check-test-try`) `try/except` blocks in Python tests (allow explicit `# allow-test-try:` only for OS/subprocess cases); combine with `vulture` for repo-wide dead code and `import-linter`/`tach` for module boundaries.
+- **Python diff & AST audit:** `scripts/check_guardrails.py` blocks newly added `# noqa`, `# type: ignore`, `# pyright: ignore`, `[tool.ruff]`/`[tool.mypy]`/`[tool.pyright]`/`[tool.pytest]` edits, `try/except` blocks in Python tests (`--check-test-try`, `GUARD006`, allowing `# allow-test-try:` only for OS/subprocess cases), and unmarked or `domain/**` `try/except` (`--check-try-boundary`, `GUARD007`, requiring `# boundary: io|parse|orchestration|process|ui`); combine with `vulture` for repo-wide dead code and `import-linter`/`tach` for module boundaries.
 
 For Rust repositories, enforce formatting, tests, and Clippy with zero warnings plus suppression/anti-bloat lints:
 

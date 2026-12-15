@@ -13,7 +13,7 @@ Tài liệu hạ tầng cho **`agm` (`agmag` v0.12.0)** đứng trên **`hc` (`h
 | Thành phần | Đảm nhận | Lệnh chính |
 |---|---|---|
 | **`hc` (`herdr-core`)** | Chạy nền terminal, đọc màn hình, gõ phím, phát `hc events --json`, đặt `HC_TERMINAL_ID` | `hc run`, `hc read`, `hc attach`, `hc ls`, `hc server start\|status` |
-| **`agm` (`agmag` v0.12.0)** | Theo dõi `hc events`, đo token & hạn mức (Claude, Codex, `agy` trên `win`/`wsl`), hộp thư, `agm send`, `max_workers`, ngân sách (kể cả chặn provider & `block_on_stale_quota`), xoay vòng phiên, khóa tệp `BRANCHES.md`, engine workflow bền vững + cổng đa ngôn ngữ/`audit_receipts`, `agm gate run` + `lane_receipts` cho lane thủ công, tổng hợp `ratchet report`, MCP stdio 10 tool + `resources` `skill://` + lọc theo vai/skill (`--role`, `--skills`), kiểm sức khoẻ trước spawn & bảo vệ không tự kill Claude/Codex | `agm daemon`, `agm tui`, `agm spawn [--ignore-health]`, `agm send`, `agm inbox`, `agm reply`, `agm quota --refresh`, `agm manage`, `agm rotate`, `agm cleanup`, `agm budget`, `agm policy`, `agm approval`, `agm hook`, `agm branch get\|set`, `agm gate run`, `agm workflow submit\|ls\|show\|resume\|cancel`, `agm ratchet report`, `agm skills ls\|resolve`, `agm sys --check`, `agm log --grep`, `agm mcp [--role] [--skills]` |
+| **`agm` (`agmag` v0.12.0)** | Sổ sách, điều phối, quota/ngân sách, MCP (`--role`/`--skills`), OS lock `BRANCHES.md`, workflow/gate engine, `ratchet report` (chi tiết tại [AGM-0.4.0-GUIDE.md](docs/AGM-0.4.0-GUIDE.md)) | `agm daemon`, `agm tui`, `agm spawn`, `agm send`, `agm inbox`, `agm quota --refresh`, `agm manage`, `agm rotate`, `agm budget`, `agm approval`, `agm branch`, `agm gate run`, `agm workflow`, `agm ratchet report`, `agm skills`, `agm sys --check`, `agm mcp` |
 | **Wrapper worktree (tùy chọn)** | Tạo `git worktree`, đọc `tier:` / `skills:` dạng CSV trong `.agents/tasks/<ID>.md`, gọi `agm spawn`; chọn skill theo giai đoạn, không chặn cứng ở 2 | `dispatch.sh`, `cleanup-wt.sh` |
 
 **Lưu ý đo lường:** `agm cost --by model` tách tự động OpenCode theo `provider/id` (`opencode/deepseek-v4.1-flash-free`, `openai/gpt-6.1-sol`, `nvidia-kimi/moonshotai/kimi-k3.1-pro`). Cột **USD** là giá trị quy đổi theo giá API niêm yết (`assets/prices.toml`); chi phí API thực trả nằm ở `billed (API)` của `agm cost --summary`. Cài `agm` bằng `cargo install --path .` (dữ liệu mặc định tại `~/.agmag/`, đổi qua `AGM_HOME`).
@@ -97,11 +97,7 @@ Các mẫu dưới đây dùng [Skill Routing](docs/SKILL-ROUTING.md): một wor
 
 **Ngữ cảnh CEO/Codex High:** theo [Context Rotation](docs/CONTEXT-ROTATION.md), phiên đã managed tự gọi `agm rotate <terminal-của-mình>` ở 50%, dự trữ đến 55% chỉ để bàn giao; task dài thường chọn 40% (35–45%) hoặc thấp hơn khi có dự báo cụ thể. Daemon cũng tự xoay vòng mọi phiên Claude Code/Codex đã managed ở `interactive_ctx_rotate` (mặc định 50%), nên mốc 40% là việc phiên tự chủ động; không đổi `ctx_rotate` chung (dành cho thợ OpenCode) để đạt ngưỡng theo vai. Trước khi giao lại phải giữ task đang chạy và quyền đã duyệt trong handoff.
 
-> **Quy tắc `agm` nhúng vào `AGENTS.md` / `CLAUDE.md`:**
-> - Gửi tin ngắn (1–3 dòng, không truyền lịch sử hội thoại): `agm send <terminal> --type <KIND> --task <ID> "<tóm tắt; xem tệp>"` (nhận cả mã tiếng Anh `ASSIGN|REPORT|ERROR|QUESTION|BLOCKED|PASS|FAIL`)
-> - Cần người dùng quyết định: `agm send user --type QUESTION --task <ID> "<câu hỏi>"`
-> - Không dùng `agm kill` với Claude/Codex. Không sửa `.agents/memory/published/` hay `.ua/` trừ Claude CEO.
-> - Ghi `BRANCHES.md` chỉ qua `agm branch set` / `agm_branch_update`. Profile quản lý/review mount `agm mcp` đầy đủ; thợ gắn `agm mcp --role worker --skills <csv>` (chỉ `agm_send`, `agm_quota`, `agm_branch_get` + đúng danh sách skill được chỉ định và `agm-worker-protocol`, không spawn/ghi `BRANCHES.md`). Phiên headless không MCP chỉ được đọc đúng `skill_refs:` đã phân giải qua `agm skills resolve`.
+> **Quy tắc `agm` & MCP nhúng vào dự án:** Dùng mẫu chuẩn tại [templates/AGENTS.md](templates/AGENTS.md) (`<= 80` dòng). Quản lý/review mount `agm mcp`; worker gắn `agm mcp --role worker --skills <csv>` (chỉ `agm_send`, `agm_quota`, `agm_branch_get` + đúng skill được giao) hoặc chế độ headless khóa đọc theo `skill_refs:` đã resolve qua `agm skills resolve`.
 
 **1) `worker-fast.md` / `worker-mid.md` / `worker-strong.md` (Workers — Ponytail rút gọn):**
 
@@ -193,7 +189,7 @@ Chọn `documentation` theo skill_refs đã kiểm; chỉ thêm skill artifact k
 description: Cố vấn kỹ thuật & tối ưu harnessing (Gemini Argon, Ponytail full khi sửa).
 command: agy --model gemini-pro-orchestrator-argon
 ---
-Bạn là Cố vấn Harnessing (Gemini Argon). Đọc `agm ratchet report` (hoặc `templates/ratchet_report.py`), `.agents/reports/`, `.agents/reviews/` và `.agents/memory/inbox/` để đề xuất `type: pushdown` (Lớp 7 → Lớp 1–6) hoặc cập nhật tệp harness trên nhánh riêng (áp dụng Ponytail full; không sửa code nghiệp vụ, không tự nới quy tắc cứng khi chưa có người dùng duyệt).
+Bạn là Cố vấn Harnessing (Gemini Argon). Đọc `agm ratchet report` (hoặc `python -B templates/ratchet_report.py .agents/reviews --logs .agents/log --experience .agents/memory/published/experience.md`), `.agents/reports/`, `.agents/reviews/` và `.agents/memory/inbox/` để đề xuất `type: pushdown` (Lớp 7 → Lớp 1–6) hoặc cập nhật tệp harness trên nhánh riêng (ưu tiên đẩy xuống script/test, chỉ chỉnh Lớp 7 khi qua Contrastive Mini-Eval 2–3 ca lỗi thật và giữ trần độ dài prompt; không sửa code nghiệp vụ, không tự nới quy tắc cứng khi chưa có người dùng duyệt).
 Ponytail off/lite lúc phân tích, full lúc sửa đã rõ phạm vi. Dùng `writing-skills` khi chỉnh skill tái sử dụng hoặc `skill-creator` khi tạo skill mới; sửa câu chữ harness thông thường không cần nạp cả bộ công cụ tạo skill.
 ```
 
@@ -297,7 +293,7 @@ git worktree prune
 
 ### 3.2. Guard kiểm tra phân quyền Shared Memory & `.ua/`
 
-Chạy tại bước Audit / trước khi `copilot-git` merge nhánh không phải của Claude CEO (hoặc dùng trực tiếp `python -B scripts/check_guardrails.py --base "${BASE_BRANCH:-main}" --head HEAD`, hỗ trợ đa nền tảng):
+Chạy tại bước Audit / trước khi `copilot-git` merge nhánh không phải của Claude CEO (hoặc dùng trực tiếp `python -B scripts/check_guardrails.py --base "${BASE_BRANCH:-main}" --head HEAD --check-test-try --check-try-boundary`, hỗ trợ đa nền tảng):
 
 ```bash
 # Trả lỗi nếu nhánh thường tự ý sửa .agents/memory/published/ hoặc .ua/

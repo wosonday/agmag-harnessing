@@ -78,17 +78,21 @@ class ModelTests(unittest.TestCase):
             self.assertIn("MODEL004", self.codes(selection))
 
     def test_archived_retired_id_allowed(self):
-        self.assertEqual(
-            self.codes("Historical: opencode/deepseek-v4-flash-free", "docs/superpowers/specs/a.md"),
-            set(),
-        )
+        for archived in ("archive/superpowers/specs/a.md", "docs/superpowers/specs/a.md"):
+            with self.subTest(archived=archived):
+                self.assertEqual(
+                    self.codes("Historical: opencode/deepseek-v4-flash-free", archived),
+                    set(),
+                )
 
     def test_credentials_rejected_even_in_archive_without_echoing_value(self):
         fake = "nvapi-" + "x" * 30
-        doc = parse_document("docs/superpowers/specs/a.md", f"# T\n{fake}\n")
-        check_model_ids(doc)
-        self.assertIn("SEC001", {issue.code for issue in doc.issues})
-        self.assertNotIn(fake, str(doc.issues))
+        for archived in ("archive/superpowers/specs/a.md", "docs/superpowers/specs/a.md"):
+            with self.subTest(archived=archived):
+                doc = parse_document(archived, f"# T\n{fake}\n")
+                check_model_ids(doc)
+                self.assertIn("SEC001", {issue.code for issue in doc.issues})
+                self.assertNotIn(fake, str(doc.issues))
 
     def test_google_api_key_rejected_and_redacted(self):
         fake = "AIza" + "X" * 35

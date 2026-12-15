@@ -1,6 +1,6 @@
 # Phase and Role Skill Routing Design
 
-Approved on 2026-11-23. The current [phase matrix and task brief examples](../../SKILL-ROUTING.md) implement this design.
+Approved on 2026-11-23. The current [phase matrix and task brief examples](../../../docs/SKILL-ROUTING.md) implement this design.
 
 ## Intent
 

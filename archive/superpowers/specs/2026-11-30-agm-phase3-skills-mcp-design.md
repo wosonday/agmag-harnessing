@@ -1,6 +1,6 @@
 # agm Phase 3 — Skills over MCP, role-filtered MCP, TUI workflows, provider hard block — design
 
-Status: shipped in **agm 0.7.0**, built on Phase 2's `task_runs`, `workflow::Engine` and 10-tool MCP list. For usage, see [skills over MCP](../../AGM-0.4.0-GUIDE.md#105-skills-over-mcp-070).
+Status: shipped in **agm 0.7.0**, built on Phase 2's `task_runs`, `workflow::Engine` and 10-tool MCP list. For usage, see [skills over MCP](../../../docs/AGM-0.4.0-GUIDE.md#105-skills-over-mcp-070).
 Implementation plan in the `agmag` source repository: `docs/superpowers/plans/2026-11-30-agm-phase3-skills-mcp-plan.md`.
 Phase 2 design (conventions reused here): `docs/superpowers/specs/2026-11-30-agm-phase2-workflow-design.md`.
 

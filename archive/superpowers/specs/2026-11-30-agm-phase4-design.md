@@ -1,6 +1,6 @@
 # agm Phase 4 — deferred workflow, skills/MCP and process-safety items — design
 
-Status: shipped in **agm 0.8.0**. Design base: `main` at agm 0.7.0 (6753888). See the [0.8.0 operating guide](../../AGM-0.4.0-GUIDE.md#11-agm-080-phase-4) for the delivered behavior.
+Status: shipped in **agm 0.8.0**. Design base: `main` at agm 0.7.0 (6753888). See the [0.8.0 operating guide](../../../docs/AGM-0.4.0-GUIDE.md#11-agm-080-phase-4) for the delivered behavior.
 Sources: the "Deferred to Phase 2b" list of `docs/superpowers/specs/2026-11-30-agm-phase2-workflow-design.md`, the
 "Deferred to Phase 3b" list of `docs/superpowers/specs/2026-11-30-agm-phase3-skills-mcp-design.md`, and the accepted
 residual risk "pidfd-based termination on Linux" in `docs/reviews/2026-11-30-phase2b-copilot.md` (round 3 triage).
