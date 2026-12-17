@@ -96,6 +96,7 @@ Lessons from a larger single-lane batch (twelve task branches, up to three paral
 
 - `codex exec -s workspace-write` launched from a background shell could not start any process (`CryptUnprotectData failed`); running it with `--dangerously-bypass-approvals-and-sandbox` needs the user's approval.
 - Modern Standby during `cargo test` makes timeout tests fail with huge elapsed times. Check Kernel-Power events 506/507 and keep the machine awake with `SetThreadExecutionState(ES_CONTINUOUS|ES_SYSTEM_REQUIRED)`; in PowerShell pass decimal `[uint32]2147483649` because hex `0x80000001` is a negative Int32 and the call fails.
+- WindowsApps `pwsh.exe` can fail before command startup with `CreateProcessAsUserW failed: 5` (observed on 2026-12-17 even when Windows PowerShell was requested), while `cmd.exe` succeeds in the same cwd; distinguish this launcher token error from DPAPI `CryptUnprotectData failed` and verify a minimal read in `cmd.exe` before switching lanes.
 
 ## 12. Orca worktrees and the Obsidian memory vault
 
@@ -117,7 +118,7 @@ Check with `git check-ignore -v -- .agents/memory/.obsidian/workspace.json` and 
 ## 13. Understand-Anything in a Worktree (2026-12-07)
 
 - **Worktree redirect & secret isolation:** By default, `/understand` redirects output from a git worktree to the main checkout. When building in a worktree, set `UNDERSTAND_NO_WORKTREE_REDIRECT=1` and stop if the project root resolves to the main checkout (the main checkout may hold `.env` and data). A fresh worktree has no ignored files, so secrets and data cannot be sent to the model from there.
-- **Non-interactive brief & Codex dispatch:** In non-interactive runs, the brief must say not to wait for the `.understandignore` confirmation or the `>100` files gate. In this project, the plugin was not registered as a Codex skill; Codex (`opencode run`, `openai/gpt-6.1-sol`, launched with `hc run`) followed `~/.understand-anything-plugin/skills/understand/SKILL.md` read through shell commands, and spawned subagents.
+- **Non-interactive brief & Codex dispatch:** In non-interactive runs, the brief must say not to wait for the `.understandignore` confirmation or the `>100` files gate. In this project, the plugin was not registered as a Codex skill; Codex (`gpt-6.1-sol`, launched via OpenCode `hc run` in that historical batch) followed `~/.understand-anything-plugin/skills/understand/SKILL.md` read through shell commands, and spawned subagents.
 - **Observed build & quota impact:** Result: 305 files, 25/25 batches, 1100 nodes, 3731 edges, 10 layers, `knowledge-graph.json` 1.4 MB, about 27 minutes, 0 validation errors, 16 orphan-node warnings. The committed `.ua/` files add about 64,700 lines to git. The run used a large share of the Codex 5-hour window (19% used before; 85% used after, which also includes one small formatting task).
 - **GitNexus cleanup:** The project removed its GitNexus MCP config and docs; keep historical lesson logs.
 
@@ -133,10 +134,10 @@ Two environments—Windows/herdr (`win`) and WSL `Ubuntu-D` (`wsl`)—can run `a
 <!-- harness:account-lanes:start -->
 | Rule | Assignment | Scope |
 |---|---|---|
-| `agy-win` | `interactive-co-arch-dev` | Windows/herdr (`agy` school account): long interactive Opus High (`agy-3p`), Argon (`agy-argon`), and worktree dev sessions (`agy-gemini` + `agy-3p`) |
+| `agy-win` | `interactive-coordinator-co-arch-dev` | Windows/herdr (`agy` `win` pool): interactive **Opus** (`agy-3p` `claude-opus-5-5-high`) or **`agy` Orchestrator** (`gemini-pro-orchestrator-*`) coordinator per user request, Co-Arch, Argon harness advisor, and worktree dev sessions (`agy-gemini` + `agy-3p`) |
 | `agy-wsl` | `independent-review` | Review the task, diff, callers and tests independently against the submitted SHA (`agy-gemini@wsl` + cross-family `agy-3p@wsl`) |
-| `agy-3p` | `active-claude-pool-win-wsl` | Actively utilize both `agy-3p` (`win`) and `agy-3p@wsl` (`wsl`) independent Claude buckets (`claude-sonnet-5-5-medium`/`-high`, `claude-opus-5-5-medium`/`-high`) for mid/strong dev, cross-family review of Gemini/Codex code, and substitute CEO without draining Claude Code or leaving 5h/weekly windows idle |
-| `codex-win` | `coordinate-integrate-verify` | Dispatch independent tasks, integrate changes, verify Windows and CI, and check remote SHAs |
+| `agy-3p` | `active-claude-pool-win-wsl` | Actively utilize both `agy-3p` (`win`) and `agy-3p@wsl` (`wsl`) independent Claude buckets (`claude-sonnet-5-5-medium`/`-high`, `claude-opus-5-5-medium`/`-high`) for mid/strong dev, cross-family review of Gemini/Codex code, and Opus coordination without draining Claude Code or leaving 5h/weekly windows idle |
+| `codex-win` | `integrate-verify-optional-coord` | Integrate reviewed patches, verify Windows/CI/remote SHAs, write `BRANCHES.md` (`win`-only), and optionally coordinate 1-lane batches when requested or balancing quota |
 | `codex-wsl` | `implement-linux-tests` | Implement scoped changes and run Linux tests in Ubuntu-D with a separate Cargo target per worktree |
 | `cross-account-fallback` | `same-model-before-tier-drop` | When one environment exhausts quota, fall back to the other environment on the same model before shifting to the paired model family (`agy-gemini` / `agy-3p` / Codex) or Claude Code |
 | `review-independence` | `model-family-not-account` | Switching accounts or environments never makes a reviewer independent; keep different-model and different-family rules (`agy-3p` Claude ↔ `agy-gemini` Gemini ↔ Codex) |

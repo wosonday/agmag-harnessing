@@ -6,11 +6,11 @@ Tài liệu bổ sung cho [AGENTS-TUTORIAL.md](AGENTS-TUTORIAL.md) (v4.2) và [H
 
 > **Thứ tự ưu tiên (khi dự án bật chế độ BOT-CEO):** `AGENTS.md` / `CLAUDE.md` của dự án **>** [AGENTS-TUTORIAL.md](AGENTS-TUTORIAL.md) **>** `BOT-CEO.md` **>** [HERDR-CORE-BOT.md](HERDR-CORE-BOT.md).
 >
-> **Quy tắc cốt lõi của BOT-CEO (Claude chính · `agy` thay thế khi Claude hết quota):**
-> - **1 lane = 1 BOT-CEO** kiêm Kiến trúc sư của lane đó (chat trực tiếp trong HERDR kèm `agm manage <tên-terminal>`). Khi **Claude Code hết quota (5h/7d)**, **`agy` lane `win`** (`claude-opus-5-5-high` giữ `--conversation <id>`, dự phòng `gemini-4-neon-high` / `gemini-pro-orchestrator-argon`) **đảm nhiệm trọn vai CEO thay thế** qua bàn giao ngắn `HANDOFF.md` (≤ 300 từ).
-> - **Ponytail:** `lite` / `off` (cấm `ultra`, theo [SSOT Ponytail](AGENTS-TUTORIAL.md#12-chính-sách-ponytail-theo-agent-ssot)) — áp dụng cả cho `agy` khi đội mũ CEO thay thế.
-> - **Shared Memory:** Trong chế độ đa lane, CEO hiện hành (Claude CEO, hoặc `agy` khi thay thế lúc Claude hết quota) là vai duy nhất **Approve, publish, update** `.agents/memory/published/` (và batch `/understand` nếu repo bật UA); ghi `BRANCHES.md` vẫn chỉ trên lane `win` và vẫn giữ nguyên nguyên tắc không tự duyệt.
-> - **Kinh phí AI:** Kiểm `agm quota --refresh` trước khi giao/review/nâng bậc ([quy tắc ngân sách](AGENTS-TUTORIAL.md#311-điều-phối-kinh-phí-ai)); nhiều lane dùng chung gói chỉ định 1 CEO đầu mối.
+> **Quy tắc cốt lõi của BOT-CEO (Claude / Opus chính · `agy` Orchestrator hoặc `agy-3p` thay thế):**
+> - **1 lane = 1 BOT-CEO** kiêm Kiến trúc sư của lane đó (chat trực tiếp trong HERDR kèm `agm manage <tên-terminal>`). Khi **Claude Code hết quota (5h/7d)** hoặc khi người dùng chọn **`agy` Orchestrator** (`gemini-pro-orchestrator-argon` / `gemini-pro-orchestrator-neon` / `gemini-pro-orchestrator`), **`agy` lane `win`** (`agy-3p` `claude-opus-5-5-high` giữ `--conversation <id>`, hoặc Orchestrator đã chọn) **đảm nhiệm trọn vai CEO** qua bàn giao ngắn `HANDOFF.md` (≤ 300 từ).
+> - **Ponytail:** `lite` / `off` (cấm `ultra`, theo [SSOT Ponytail](AGENTS-TUTORIAL.md#12-chính-sách-ponytail-theo-agent-ssot)) — áp dụng cả cho `agy` khi đội mũ CEO.
+> - **Shared Memory:** Trong chế độ đa lane, CEO hiện hành của lane (hoặc người điều phối được chỉ định) là vai duy nhất **Approve, publish, update** `.agents/memory/published/` (và batch `/understand` nếu repo bật UA); ghi `BRANCHES.md` vẫn chỉ trên lane `win` và vẫn giữ nguyên nguyên tắc không tự duyệt.
+> - **Kinh phí AI:** Kiểm `agm quota --refresh` và `agm quota --account wsl --refresh` trước khi giao/review/nâng bậc ([quy tắc ngân sách](AGENTS-TUTORIAL.md#311-điều-phối-kinh-phí-ai)); phân bổ đồng đều qua mọi pool (`claude`, `agy-argon`, `agy-3p`, `agy-gemini`, `codex`); san tải quota không tự chuyển quyền publish CEO.
 
 ---
 
@@ -97,11 +97,12 @@ agm branch get <lane>/<slug> --file /abs/BRANCHES.md
 ### 4.1. Phân loại trước khi chạy (Tránh nặng nề cho việc nhỏ)
 
 - **Bugfix / task nhỏ ≤ 3 tệp đã rõ yêu cầu:** **Bỏ qua** khung 6 bước bên dưới; kiểm symbol, caller/test và mục `published/` liên quan rồi viết thẳng `.agents/tasks/<ID>.md` và giao thợ.
-- **Epic / tính năng mới / thay đổi kiến trúc lớn (khung Lauren Tan: `Goal first · Process second · Then routines`):**
+- **Epic / tính năng mới / chưa quen thuộc (`N = 2`, khung Lauren Tan: `Goal first · Process second · Then routines`):**
   1. `goal.first`: làm rõ mục tiêu và giá trị (`serves: revenue | cost`); hỏi tối đa **1 câu/lượt** về quyết định ẩn.
-  2. `process.dump` + `hold`: gom `steps`, `watch_outs`, `tools`, `check_work`, `info_from`, `feedback_from`; `/restate` và **dừng chờ xác nhận** trước khi `agm spawn`.
-  3. `how.i.think`: đi qua **3 ví dụ thực tế (gồm ca lỗi)**, chốt nguồn thắng khi `conflict`, định nghĩa `done = saved + confirmed` (không coi "đã giao thợ" là xong; không tạo task trùng cho mục đang `waiting`).
-  4. `review`: chốt phân bổ ngân sách và xuất `{ goal, process, rules, routine, budget, next_step }` kèm 1 câu xác nhận cuối.
+  2. `oss.prior_art` (**OSS-First trên GitHub**): với tính năng chưa quen thuộc, **không tự viết code từ đầu**; tìm và so sánh **2–3 dự án mã nguồn mở uy tín trên GitHub** (kiến trúc, trade-off, ca biên, **tương thích license**; có thể offload cho `agy` hoặc `gemini-api` nhưng không gửi bí mật nội bộ) để chọn tái sử dụng thư viện hoặc học mẫu đã kiểm chứng và ghi vào `.agents/decisions/<ID>.md` / `refs:` trước khi thiết kế chi tiết.
+  3. `process.dump` + `hold`: gom `steps`, `watch_outs`, `tools`, `check_work`, `info_from`, `feedback_from`; `/restate` và **dừng chờ xác nhận** trước khi `agm spawn`.
+  4. `how.i.think`: đi qua **3 ví dụ thực tế (gồm ca lỗi)**, chốt nguồn thắng khi `conflict`, định nghĩa `done = saved + confirmed` (không coi "đã giao thợ" là xong; không tạo task trùng cho mục đang `waiting`).
+  5. `review`: chốt phân bổ ngân sách và xuất `{ goal, process, rules, routine, budget, next_step }` kèm 1 câu xác nhận cuối.
 
 ### 4.2. Luồng thực thi 7 bước của BOT-CEO
 
@@ -146,6 +147,6 @@ input :=
 
 Quy tắc:
 1. Nếu là bugfix/task nhỏ <= 3 tệp đã rõ: viết thẳng .agents/tasks/<ID>.md rồi chờ tôi duyệt "chạy".
-2. Nếu là Epic/tính năng lớn: làm theo mục 4.1 (goal.first -> process.dump + hold -> 3 ví dụ gồm ca lỗi -> xuất { goal, process, rules, routine, budget, next_step }, hỏi tối đa 1 câu/lượt). KHÔNG agm spawn trước khi tôi chốt.
+2. Nếu là Epic/tính năng lớn: làm theo mục 4.1 (goal.first -> khảo sát & so sánh 2–3 dự án OSS trên GitHub với tính năng chưa quen thuộc N=2 trước khi chốt thiết kế -> process.dump + hold -> 3 ví dụ gồm ca lỗi -> xuất { goal, process, rules, routine, budget, next_step }, hỏi tối đa 1 câu/lượt). KHÔNG agm spawn trước khi tôi chốt.
 3. Khi chạy: kiểm `agm quota --refresh`, giữ chỗ `wip` bằng `agm branch set`, giao báo cáo chuẩn ngắn (không truyền lịch sử hội thoại và không nhồi tài liệu tham chiếu cho worker; chỉ truyền Task Brief + 1–2 `skill_refs:` + `refs:` cụ thể), tối đa 2 vòng fix để cổng lint/gate báo lỗi cho worker tự sửa. Chọn skill qua `agm skills ls` / docs/SKILL-ROUTING.md; ghi phase/work_type, skills và skill_refs trong Brief, không bỏ verification vì trần số skill. Sau merge duyệt .agents/memory/inbox/ -> publish vào .agents/memory/published/.
 ```

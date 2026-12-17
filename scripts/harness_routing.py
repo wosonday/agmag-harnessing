@@ -7,6 +7,7 @@ from harness_markdown import Document, Issue, cells
 
 
 FREE_FLASH = "opencode/deepseek-v4.1-flash-free"
+CODEX_MODEL = "openai/gpt-6.3-astra"
 CODEX_SOL = "openai/gpt-6.1-sol"
 AGY_MEDIUM = "gemini-4-hydrogen-medium"
 AGY_HIGH = "gemini-4-hydrogen-high"
@@ -16,7 +17,7 @@ ROUTING = {
     "worker": FREE_FLASH,
     "worker-fast": FREE_FLASH,
     "worker-mid": AGY_MEDIUM,
-    "worker-strong": CODEX_SOL,
+    "worker-strong": CODEX_MODEL,
     "reviewer": AGY_HIGH,
 }
 BACKGROUND = {
@@ -79,10 +80,10 @@ VERIFICATION = {
     "direct-mode-checks": "same-deterministic-gates",
 }
 ACCOUNT_LANES = {
-    "agy-win": "interactive-co-arch-dev",
+    "agy-win": "interactive-coordinator-co-arch-dev",
     "agy-wsl": "independent-review",
     "agy-3p": "active-claude-pool-win-wsl",
-    "codex-win": "coordinate-integrate-verify",
+    "codex-win": "integrate-verify-optional-coord",
     "codex-wsl": "implement-linux-tests",
     "cross-account-fallback": "same-model-before-tier-drop",
     "review-independence": "model-family-not-account",
@@ -137,6 +138,9 @@ EXTRA_MODELS = {
     "claude-sonnet-5-5-high",
     "claude-fable-5-2",
     "openai/gpt-6.1-sol",
+    "openai/gpt-6.2-sol",
+    "openai/gpt-6.2-astra",
+    "openai/gpt-6.3-astra",
 }
 MODEL_ID = re.compile(
     r"(?:opencode(?:-go)?/deepseek-[\w.*-]+|nvidia-[a-z0-9_-]+/[\w.*/-]+)"

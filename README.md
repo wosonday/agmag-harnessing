@@ -18,7 +18,7 @@ A multi-agent software engineering **harness** for **Windows + WSL (`Ubuntu-D`)*
 
 | Mode | When to Use | Entry Docs |
 |---|---|---|
-| **Default — 4-Role Team (Windows + Ubuntu-D)** | Standard single-stream projects: `win` coordinates/integrates, `wsl`/`win` implement, independent cross-family review, isolated `explore`/leaf edits | [AGENTS-TUTORIAL.md](AGENTS-TUTORIAL.md) (VI), [docs/AGM-TEAM.md](docs/AGM-TEAM.md) (VI) |
+| **Default — 4-Role Team (Windows + Ubuntu-D)** | Standard single-stream projects: user-selected **Opus** or **`agy` Orchestrator** coordinates; `win` integrates/verifies, `wsl`/`win` implement (`gpt-6.3-astra` & `agy` `medium`), independent cross-family review, Free-Only `explore`/leaf edits | [AGENTS-TUTORIAL.md](AGENTS-TUTORIAL.md) (VI), [docs/AGM-TEAM.md](docs/AGM-TEAM.md) (VI) |
 | **Direct Mode** | Small or learning projects without multi-agent orchestration, keeping all deterministic Layers 1–6 gates intact | [docs/DIRECT-MODE.md](docs/DIRECT-MODE.md) |
 | **Multi-Lane (`BOT-CEO`)** | Large projects with multiple parallel business lanes, each run by an independent coordinator and merged sequentially via one `copilot-git` session | [BOT-CEO.md](BOT-CEO.md) (VI), [docs/COPILOT-GIT.md](docs/COPILOT-GIT.md) |
 
@@ -81,6 +81,29 @@ python -B templates/ratchet_report.py .agents/reviews --logs .agents/log --exper
 Any Layer 7 skill or prompt edit must pass a **Contrastive Mini-Eval** (before/after replay on 2–3 real failing cases) and respect the **Prompt/Context Budget Cap** (no uncompensated prompt bloat).
 
 ---
+
+## Codex Permission Profiles (WSL)
+
+`scripts/codex_profiles.py` keeps Codex away from secrets in every project (spec: `specs/2026-12-15-codex-permission-profiles-design.md`). Run it inside WSL:
+
+```bash
+python3 scripts/codex_profiles.py install    # backs up ~/.codex/config.toml, then adds the managed profiles
+python3 scripts/codex_profiles.py status     # installed same | drift | missing
+python3 scripts/codex_profiles.py check      # probes all four profiles through `codex sandbox -P`
+python3 scripts/codex_profiles.py uninstall  # removes exactly what install added
+```
+
+| Profile | Used by | Shell commands Codex runs |
+|---|---|---|
+| `secrets` | every Codex session (`default_permissions`) | read and write the workspace as before; cannot read `auth.json`, `~/.ssh`, `gh` tokens, `.cdsapirc`, `AppData`… |
+| `review` | `wsl_agent.sh` (`codex exec -p review`) | read-only, same secret files hidden |
+| `learn`, `learn-setup` | learning `learn_ex.sh` | no Windows drive, only the working folder writable; `learn-setup` adds network and `~/.cache/uv` |
+
+- Never combine a profile with `--sandbox`: with that flag Codex 0.177 falls back to the legacy mode, which reads everything.
+- Secret paths that are symlinks are denied at their target, because bwrap cannot mask a symlink.
+- The profiles cover only commands Codex runs; Codex itself still reads its own `auth.json`.
+- Do not start Codex with `$HOME` itself as the working folder: the home folder holds symlinks to denied paths (`~/.aws`), and bwrap refuses a writable root that contains them. Use a project folder.
+- `status` compares the parsed profiles, so a `[permissions.<name>.*]` table added anywhere counts as drift. Damaged markers make install and uninstall stop without writing.
 
 ## Verifying This Harness
 

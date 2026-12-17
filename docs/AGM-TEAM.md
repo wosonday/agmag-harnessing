@@ -6,10 +6,10 @@ Dùng quy trình này khi giao việc song song trên Windows và Ubuntu-D. Nế
 
 | Vai trò | Việc giao | Bằng chứng bàn giao |
 |---|---|---|
-| Codex Windows | Chia phạm vi, điều phối, tích hợp, kiểm tra Windows và theo dõi CI | SHA gốc, diff đã kiểm, kết quả từng hệ và SHA trên remote |
-| Codex WSL | Lập trình bậc `vừa`/`mạnh` (`openai/gpt-6.1-sol`) và kiểm thử Linux trong Ubuntu-D | Tệp đã sửa, `skills_applied:`, lệnh, mã thoát, kết quả và phần chưa thử |
-| Agy Win / WSL (`agy-gemini` + `agy-3p`) | Phân tích độc lập, rà diff chéo họ (`agy-gemini@wsl` `hydrogen-high`/`neon-high` ↔ **`agy-3p@wsl` `claude-sonnet-5-5-high`/`claude-opus-5-5-high`**) và lập trình bậc `vừa`/`mạnh` trên cả `win` và `wsl` (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium` + **`claude-sonnet-5-5-medium` / `claude-opus-5-5-medium`**) để không bỏ phí cửa sổ 5h/tuần | Phát hiện kèm tệp, dòng, `class:`, `required_skills:` (nếu cần sửa) hoặc patch đã kiểm theo đúng SHA |
-| OpenCode Free (`opencode/deepseek-v4.1-flash-free`) | `explore` chỉ đọc và worker bậc `nhanh` (1–2 tệp lá có lint/test sẵn) | Patch hoặc tệp được giao, `skills_applied:`, phép thử âm và hướng dẫn chạy lại |
+| Điều phối (`Opus` hoặc `agy` Orchestrator theo yêu cầu) + `Codex Windows` (tích hợp/kiểm Windows) | **Opus** (`claude-opus-5-5` / `agy-3p` `claude-opus-5-5-high`) hoặc **`agy` Orchestrator** (`gemini-pro-orchestrator-argon` / `-neon` / carbon) chia phạm vi, điều phối, giữ xuất bản `.agents/memory/published/`; **Codex Windows** tích hợp, kiểm tra Windows/CI, giữ `BRANCHES.md` (`win`) và điều phối 1 luồng khi người dùng chọn hoặc san tải | SHA gốc, diff đã kiểm, kết quả từng hệ và SHA trên remote |
+| Codex WSL | Lập trình bậc `vừa`/`mạnh` (`openai/gpt-6.3-astra`, chạy native `gpt-6.3-astra` qua [`scripts/wsl_agent.sh`](../scripts/wsl_agent.sh) với profile `secrets`) và kiểm thử Linux trong Ubuntu-D | Tệp đã sửa, `skills_applied:`, lệnh, mã thoát, kết quả (gồm số test skip để chạy lại trên Windows) và phần chưa thử |
+| Agy Win / WSL (`agy-gemini` + `agy-3p` + `agy-argon`) | Điều phối (khi người dùng chọn Opus / `agy` Orchestrator), rà diff chéo họ (`agy-gemini@wsl` `hydrogen-high`/`neon-high` ↔ **`agy-3p@wsl` `claude-sonnet-5-5-high`/`claude-opus-5-5-high`**) và lập trình bậc `vừa`/`mạnh` trên cả `win` và `wsl` (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium` + **`claude-sonnet-5-5-medium` / `claude-opus-5-5-medium`**) để phân bổ đồng đều cửa sổ 5h/tuần | Phát hiện kèm tệp, dòng, `class:`, `required_skills:` (nếu cần sửa) hoặc patch đã kiểm theo đúng SHA |
+| OpenCode Free (`opencode/deepseek-v4.1-flash-free`) | `explore` chỉ đọc và worker bậc `nhanh` (SNC 0–1, C=0, 1–2 tệp lá có lint/test sẵn; chế độ Free-Only, không dùng cho `openai/*`) | Patch hoặc tệp được giao, `skills_applied:`, phép thử âm và hướng dẫn chạy lại |
 
 Mỗi tệp có một người ghi. Nếu hai người cùng đề xuất sửa một tệp, một người tạo patch, người còn lại gửi đề xuất riêng để Codex Windows tích hợp. Không tự duyệt cùng họ model: code do **`agy-gemini`** viết ưu tiên rà chéo họ bằng **`agy-3p@wsl`** (`claude-sonnet-5-5-high` / `claude-opus-5-5-high`) hoặc **Codex** chỉ đọc; code do **`agy-3p`** viết rà chéo bằng **`agy-gemini@wsl`** (`hydrogen-high`/`neon-high`) hoặc Codex chỉ đọc. Codex ở hai môi trường vẫn cùng họ model. Worker chỉ được dùng đúng skill do Architect / CEO / Reviewer chỉ định qua Brief.
 
@@ -36,7 +36,10 @@ Giao mỗi nhánh một worktree, một ID và một thư mục build. Ghi SHA g
 Ví dụ dưới đây giả định từng worktree đã có brief tương ứng. Thay đường dẫn và ID trước khi chạy. Nếu giới hạn worker đã đầy, chia đợt. Giữ giới hạn và ngân sách khi gọi CLI trực tiếp.
 
 ```powershell
-agm spawn codex --account wsl --task linux-check --cwd D:\work\linux-check -- exec --sandbox workspace-write "Read .agents/tasks/linux-check.md. Implement the scoped change and run the Linux tests."
+# Bậc vừa/mạnh trên Codex WSL: dùng wsl_agent.sh codex-impl (profile mặc định secrets, cấm -s/--sandbox)
+wsl -d Ubuntu-D --exec bash /mnt/d/.harnessing/agent-tutorial/scripts/wsl_agent.sh codex-impl D:\work\linux-check D:\work\linux-check\.agents\tasks\linux-check.md D:\work\linux-check\.agents\reports\linux-check-impl.md gpt-6.3-astra
+# Nếu dùng agm spawn trên WSL, KHÔNG truyền --sandbox / -s (giữ default_permissions = "secrets" từ codex_profiles.py):
+agm spawn codex --account wsl --task linux-check --cwd D:\work\linux-check -- exec "Read .agents/tasks/linux-check.md. Implement the scoped change and run the Linux tests."
 agm spawn agy --account wsl --task review-check --role reviewer --cwd D:\work\review-check -- --mode plan --print "Read REVIEW-INPUT.md. Check the supplied diff and SHA. Report findings without edits."
 ```
 
@@ -55,7 +58,7 @@ agy --model claude-sonnet-5-5-medium --mode accept-edits --sandbox -p="Read .age
 agm spawn agy --account wsl --task review-3p --role reviewer --cwd D:\work\review-3p -- --model claude-sonnet-5-5-high --mode plan --print "Read REVIEW-INPUT.md. Check the supplied diff and SHA. Report findings without edits."
 ```
 
-Các tên `worker-fast`, `worker-mid` và `worker-strong` vẫn mô tả bậc việc trong [rubric SNC](SKILL-ROUTING.md): `worker-fast` dùng OpenCode Free cho tệp lá; `worker-mid` dùng `agy-gemini` (`gemini-4-hydrogen-medium`), **`agy-3p`** (`claude-sonnet-5-5-medium`, trên `win` hoặc `wsl`) hoặc Codex WSL; `worker-strong` dùng **Codex** (`openai/gpt-6.1-sol`), **`agy-gemini`** (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium`) và **`agy-3p`** (`claude-sonnet-5-5-medium` / `claude-opus-5-5-medium`). Kiểm `agm quota --refresh` và `agm quota --account wsl --refresh` để phân tải đều cả `agy-gemini`, `agy-3p` và `codex`; giữ Extra Usage / pay-as-you-go luôn TẮT. Nếu hết quota, giữ diff và báo phần còn lại cho điều phối viên.
+Các tên `worker-fast`, `worker-mid` và `worker-strong` vẫn mô tả bậc việc trong [rubric SNC](SKILL-ROUTING.md): `worker-fast` dùng OpenCode Free (`opencode/deepseek-v4.1-flash-free`) cho tệp lá; `worker-mid` dùng `agy-gemini` (`gemini-4-hydrogen-medium`), **`agy-3p`** (`claude-sonnet-5-5-medium`, trên `win` hoặc `wsl`) hoặc Codex WSL; `worker-strong` dùng **Codex** (`openai/gpt-6.3-astra`), **`agy-gemini`** (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium`) và **`agy-3p`** (`claude-sonnet-5-5-medium` / `claude-opus-5-5-medium`). Kiểm `agm quota --refresh` và `agm quota --account wsl --refresh` để phân tải đồng đều qua `claude`, `agy-argon`, `agy-gemini`, `agy-3p` và `codex` (dưới 30% ưu tiên chuyển lane/pool, dưới 20% giữ cho blocker; san tải không tự chuyển quyền publish CEO); giữ Extra Usage / pay-as-you-go luôn TẮT và không chạy `openai/*` qua OpenCode. Nếu hết quota, giữ diff và báo phần còn lại cho điều phối viên.
 
 Khi dùng script Bash thay cho CLI trực tiếp, ghi `HC_TERMINAL_ID`, `AGM_ACCOUNT`, thư mục làm việc và mã thoát. Đối chiếu `agm ps --json` với kết quả thật vì terminal có thể hiển thị tên chương trình bọc. Agy có thể phân tích yêu cầu từ đầu. Để duyệt bản cuối, gửi lại diff và SHA sau tích hợp.
 

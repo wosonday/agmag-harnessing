@@ -16,7 +16,7 @@ Tài liệu hạ tầng cho **`agm` (`agmag` v0.12.0)** đứng trên **`hc` (`h
 | **`agm` (`agmag` v0.12.0)** | Sổ sách, điều phối, quota/ngân sách, MCP (`--role`/`--skills`), OS lock `BRANCHES.md`, workflow/gate engine, `ratchet report` (chi tiết tại [AGM-0.4.0-GUIDE.md](docs/AGM-0.4.0-GUIDE.md)) | `agm daemon`, `agm tui`, `agm spawn`, `agm send`, `agm inbox`, `agm quota --refresh`, `agm manage`, `agm rotate`, `agm budget`, `agm approval`, `agm branch`, `agm gate run`, `agm workflow`, `agm ratchet report`, `agm skills`, `agm sys --check`, `agm mcp` |
 | **Wrapper worktree (tùy chọn)** | Tạo `git worktree`, đọc `tier:` / `skills:` dạng CSV trong `.agents/tasks/<ID>.md`, gọi `agm spawn`; chọn skill theo giai đoạn, không chặn cứng ở 2 | `dispatch.sh`, `cleanup-wt.sh` |
 
-**Lưu ý đo lường:** `agm cost --by model` tách tự động OpenCode theo `provider/id` (`opencode/deepseek-v4.1-flash-free`, `openai/gpt-6.1-sol`, `nvidia-kimi/moonshotai/kimi-k3.1-pro`). Cột **USD** là giá trị quy đổi theo giá API niêm yết (`assets/prices.toml`); chi phí API thực trả nằm ở `billed (API)` của `agm cost --summary`. Cài `agm` bằng `cargo install --path .` (dữ liệu mặc định tại `~/.agmag/`, đổi qua `AGM_HOME`).
+**Lưu ý đo lường:** `agm cost --by model` tách tự động OpenCode theo `provider/id` (`opencode/deepseek-v4.1-flash-free`, `nvidia-kimi/moonshotai/kimi-k3.1-pro`). Cột **USD** là giá trị quy đổi theo giá API niêm yết (`assets/prices.toml`); chi phí API thực trả nằm ở `billed (API)` của `agm cost --summary`. Cài `agm` bằng `cargo install --path .` (dữ liệu mặc định tại `~/.agmag/`, đổi qua `AGM_HOME`).
 
 ### 1.2. Khởi chạy `agm daemon` & TUI
 
@@ -43,7 +43,7 @@ billing = "subscription"
 [providers.openrouter]
 billing = "api"
 
-[models."gpt-6.1-sol"]
+[models."gpt-6.3-astra"]
 provider = "codex"
 context_window = 475000
 
@@ -101,7 +101,7 @@ Các mẫu dưới đây dùng [Skill Routing](docs/SKILL-ROUTING.md): một wor
 
 **1) `worker-fast.md` / `worker-mid.md` / `worker-strong.md` (Workers — Ponytail rút gọn):**
 
-*`command: opencode` và `dispatch.sh` chỉ chọn template. Với nhóm bốn vai trò: `worker-fast` (tệp lá có test) chạy OpenCode Free `opencode run --agent worker-fast --model opencode/deepseek-v4.1-flash-free`; `worker-mid` chạy `agy --model gemini-4-hydrogen-medium --mode accept-edits --sandbox` (hoặc Codex WSL); `worker-strong` chạy **Codex** (`openai/gpt-6.1-sol`) hoặc **`agy` effort `medium`** (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium`) trong worktree riêng. Xem [ví dụ](docs/AGM-TEAM.md).*
+*`command: opencode` chỉ dùng cho Free `worker-fast`. Với nhóm bốn vai trò: `worker-fast` (tệp lá có test) chạy OpenCode Free-Only `opencode run --agent worker-fast --model opencode/deepseek-v4.1-flash-free`; `worker-mid` chạy `agy --model gemini-4-hydrogen-medium --mode accept-edits --sandbox` (hoặc `claude-sonnet-5-5-medium` / Codex WSL); `worker-strong` chạy **Codex gốc** (`openai/gpt-6.3-astra`, gọi `scripts/wsl_agent.sh codex-impl ... gpt-6.3-astra` trên WSL hoặc `codex` tương tác trên Windows — không chạy `openai/*` qua OpenCode) hoặc **`agy` effort `medium`** (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium` / `claude-opus-5-5-medium`) trong worktree riêng. Xem [ví dụ](docs/AGM-TEAM.md).*
 
 ```markdown
 ---
@@ -136,7 +136,7 @@ Ghi kết quả vào `.agents/log/<ID>.md`, commit và báo qua `agm send <MANAG
 
 **3) `reviewer.md` (Reviewer độc lập — Ponytail `full`):**
 
-*(Bình thường giao `agy` WSL `gemini-4-hydrogen-high` → `gemini-4-neon-high`; dự phòng khác họ dùng **Codex** chỉ đọc `codex exec -o <file>` — không dùng OpenCode Free làm Reviewer. Không đọc lịch sử hội thoại của thợ.)*
+*(Bình thường giao `agy` WSL `gemini-4-hydrogen-high` → `gemini-4-neon-high`, hoặc `agy-3p@wsl` chéo họ; dự phòng khác họ dùng **Codex** chỉ đọc qua [`scripts/wsl_agent.sh`](scripts/wsl_agent.sh) `codex` (`-p review`, cấm `-s`/`--sandbox`) — không dùng OpenCode Free làm Reviewer. Không đọc lịch sử hội thoại của thợ.)*
 
 ```markdown
 ---

@@ -3,7 +3,7 @@
 > **Thứ tự ưu tiên (cao xuống thấp):** `AGENTS.md` / `CLAUDE.md` của dự án **>** `AGENTS-TUTORIAL.md` (quy tắc cứng, quyền & cổng) **>** [docs/AGM-TEAM.md](docs/AGM-TEAM.md) (mặc định 4 vai trò Windows/WSL) **>** [HERDR-CORE-BOT.md](HERDR-CORE-BOT.md) (hạ tầng `agm`/`hc`). Chi tiết từng công cụ nằm ở [docs/README.md](docs/README.md).
 >
 > **Ba chế độ vận hành rõ ràng (không dẫm chân nhau):**
-> 1. **Mặc định — 4 vai trò Windows + Ubuntu-D ([docs/AGM-TEAM.md](docs/AGM-TEAM.md)):** Codex Windows điều phối, tích hợp, kiểm tra và giữ `BRANCHES.md` / `.agents/memory/published/`; Codex WSL & `agy` effort `medium` lập trình bậc `vừa`/`mạnh`; Agy WSL rà độc lập (`Codex` chỉ đọc làm dự phòng khác họ); OpenCode Free (`opencode/deepseek-v4.1-flash-free`) làm `explore` và `worker-fast` (1–2 tệp lá có test).
+> 1. **Mặc định — 4 vai trò Windows + Ubuntu-D ([docs/AGM-TEAM.md](docs/AGM-TEAM.md)):** **Opus** (`claude-opus-5-5` / `agy-3p` `claude-opus-5-5-high`) hoặc **`agy` Orchestrator** (`gemini-pro-orchestrator-argon` / `gemini-pro-orchestrator-neon` / `gemini-pro-orchestrator`) điều phối chính theo yêu cầu người dùng; **Codex Windows** (`openai/gpt-6.3-astra`) tích hợp, kiểm Windows/CI, giữ `BRANCHES.md` (`win`) và điều phối 1 luồng khi cần san tải quota; Codex WSL & `agy` effort `medium` lập trình bậc `vừa`/`mạnh`; Agy WSL rà độc lập (`Codex` chỉ đọc làm dự phòng khác họ); OpenCode Free (`opencode/deepseek-v4.1-flash-free`) làm `explore` và `worker-fast` (1–2 tệp lá có test).
 > 2. **Tùy chọn — Direct Mode ([docs/DIRECT-MODE.md](docs/DIRECT-MODE.md)):** dự án nhỏ/học chỉ gồm người dùng + `agy` + `gemini-api` (giữ nguyên toàn bộ cổng tất định Lớp 1–6).
 > 3. **Tùy chọn — Đa lane lớn ([BOT-CEO.md](BOT-CEO.md) + [docs/COPILOT-GIT.md](docs/COPILOT-GIT.md)):** khi có >1 mảng nghiệp vụ chạy song song; Claude Code làm BOT-CEO từng lane (duy nhất publish `published/`) và 1 phiên `copilot-git` merge tuần tự trên `main`.
 
@@ -16,15 +16,15 @@
                                           │
                            Shared Memory (.agents/memory/)
                                           │
-             CODEX WINDOWS (Điều phối mặc định · Tích hợp · Kiểm Windows/CI)
+             ĐIỀU PHỐI (Opus hoặc agy Orchestrator theo yêu cầu · Codex Win tích hợp/kiểm Win/điều phối dự phòng)
              [Chế độ đa lane lớn: Claude BOT-CEO điều phối + copilot-git merge]
                                           │
           ┌───────────────────────────────┼───────────────────────────────┐
           ▼                               ▼                               ▼
    Codex WSL (Dev)                Agy (Dev medium / Review)       OpenCode Free
-   - openai/gpt-6.1-sol           - Mid/Strong: effort medium     - explore (chỉ đọc)
-   - Bậc vừa/mạnh + test Linux    - Review: hydrogen/neon-high    - worker-fast (tệp lá)
-   - Reviewer dự phòng khác họ    - Co-Arch: Opus High (Win)      - Ponytail rút gọn
+   - openai/gpt-6.3-astra         - Mid/Strong: effort medium     - explore (chỉ đọc)
+   - wsl_agent.sh (secrets)       - Review: hydrogen/neon-high    - worker-fast (tệp lá)
+   - Reviewer dự phòng khác họ    - Coord/Co-Arch: Opus/Orch Win  - Ponytail rút gọn
                                   - Docs: hydrogen-low/medium     - Chỉ dùng skill Brief giao
           └───────────────────────────────┼───────────────────────────────┘
                                           ▼
@@ -41,9 +41,9 @@
 
 | Cấp | Vai trò | Model / Công cụ | Quyền cốt lõi | Không được làm |
 |---|---|---|---|---|
-| 1 | **Điều phối & Tích hợp** | Mặc định: **Codex Windows** (`openai/gpt-6.1-sol`); đa lane: **Claude BOT-CEO** (`claude-opus-5-5` / `claude-fable-5-2`), **`agy` `win` CEO thay thế** khi Claude hết quota, và **`copilot-git`** (1 phiên) | Chia phạm vi (< ~400 dòng diff), giữ `BRANCHES.md` trên `win` (`agm branch set`), duyệt/publish `.agents/memory/published/`, tích hợp đúng `head` SHA & kiểm hậu merge | Sửa logic thay thợ đang chạy, bỏ qua Audit/Review, bật Extra Usage, tự `push`/`tag`/`deploy` |
-| 1–2 | **Antigravity (`agy`: `agy-gemini` + `agy-3p` + `agy-argon`)** | 2 lane `win`/`wsl`, 3 nhóm hạn mức độc lập (chi tiết model tại [AGY-GEMINI-OPUS.md](docs/AGY-GEMINI-OPUS.md)): `win` tương tác (Opus High Co-Arch/CEO thay thế, dev worktree, `agy-argon` tối ưu harness); `wsl` headless (review chéo họ, dev Linux, docs) | Triển khai bậc vừa/mạnh, rà độc lập khác họ model, **Propose / flag conflicts** vào `inbox/` & `.agents/reviews/`; kế thừa quyền CEO trên `win` khi thay Claude hết quota | Tự duyệt code cùng họ (`agy-3p` Claude ↔ `agy-gemini` Gemini ↔ Codex phải rà chéo); sửa `published/` khi không làm CEO thay thế |
-| 2 | **Codex WSL (Dev & Reviewer dự phòng)** | `openai/gpt-6.1-sol` (`codex exec --sandbox workspace-write` hoặc `-o <file>` chỉ đọc) | Lập trình bậc vừa/mạnh, fix sau 2 lần fail, chạy test Linux; làm **Reviewer khác họ** khi Gemini hoặc `agy-3p` viết code | Tự duyệt code do Codex viết (đổi `win`↔`wsl` vẫn cùng họ); ghi trực tiếp `published/` |
+| 1 | **Điều phối & Tích hợp** | Theo yêu cầu người dùng: **Opus** (`claude-opus-5-5` / `agy-3p` `claude-opus-5-5-high` trên `win`) hoặc **`agy` Orchestrator** (`gemini-pro-orchestrator-argon`, `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator`); **Codex Windows** (`openai/gpt-6.3-astra`) tích hợp, kiểm Windows/CI, giữ `BRANCHES.md` (`win`) & điều phối 1 luồng khi cần san tải; đa lane: **Claude BOT-CEO** (`claude-opus-5-5` / `claude-fable-5-2`) + **`copilot-git`** (1 phiên) | Chia phạm vi (< ~400 dòng diff), giữ `BRANCHES.md` trên `win` (`agm branch set`), duyệt/publish `.agents/memory/published/` (chỉ 1 người giữ quyền theo phiên/task), tích hợp đúng `head` SHA & kiểm hậu merge | Sửa logic thay thợ đang chạy, bỏ qua Audit/Review, bật Extra Usage, tự `push`/`tag`/`deploy`; san tải quota không tự chuyển quyền publish CEO |
+| 1–2 | **Antigravity (`agy`: `agy-gemini` + `agy-3p` + `agy-argon`)** | 2 lane `win`/`wsl`, nhóm hạn mức độc lập (chi tiết model tại [AGY-GEMINI-OPUS.md](docs/AGY-GEMINI-OPUS.md)): `win` tương tác (Opus High / `agy` Orchestrator điều phối hoặc Co-Arch, dev worktree); `wsl` headless (review chéo họ, dev Linux, docs) | Điều phối (khi người dùng chọn Opus/`agy` Orchestrator), triển khai bậc vừa/mạnh, rà độc lập khác họ model, **Propose / flag conflicts** vào `inbox/` & `.agents/reviews/` | Tự duyệt code cùng họ (`agy-3p` Claude ↔ `agy-gemini` Gemini ↔ Codex phải rà chéo); sửa `published/` khi không phải Điều phối viên/CEO hiện hành |
+| 2 | **Codex WSL (Dev & Reviewer dự phòng)** | `openai/gpt-6.3-astra` (chạy native `gpt-6.3-astra` qua [`scripts/wsl_agent.sh`](scripts/wsl_agent.sh) `codex-impl` profile `secrets`, hoặc `codex` chỉ đọc `-p review`; **cấm `-s`/`--sandbox`**) | Lập trình bậc vừa/mạnh, fix sau 2 lần fail, chạy test Linux (ghi nhận số test skip và đối chiếu lại trên Windows); làm **Reviewer khác họ** khi Gemini hoặc `agy-3p`/Claude viết code | Tự duyệt code do Codex viết (đổi `win`↔`wsl` vẫn cùng họ); ghép `-s`/`--sandbox` làm tắt profile `secrets`; ghi trực tiếp `published/` |
 | 2 | **Reviewer độc lập** | Mặc định **`agy` WSL** (`agy-gemini@wsl` hoặc `agy-3p@wsl` rà chéo khác họ; thứ tự fallback tại [OPENCODE-WORKERS-REVIEWER.md](docs/OPENCODE-WORKERS-REVIEWER.md)) → `agy` Win → **Codex chỉ đọc** → **Claude Opus** | Phiên mới chỉ đọc diff + task + log + caller/test; ghi `.agents/reviews/<ID>-<n>.md` kèm `class:` và tùy chọn `required_skills: <csv>` | Sửa mã sản phẩm; tự duyệt cùng họ model; dùng OpenCode Free làm Reviewer |
 | 3 | **Docs & Báo cáo cuối** | `agy`: `gemini-4-hydrogen-low` (báo cáo/docs ngắn), `gemini-4-hydrogen-medium` (docs dài) | Cập nhật docs + `.agents/reports/<ID>.md` sau Reviewer | Sửa code nghiệp vụ |
 | 3 | **OpenCode Free Worker & Explore** | `opencode/deepseek-v4.1-flash-free` (`explore`, `worker-fast`) | Tra caller/tóm tắt log (`explore`); sửa 1–2 tệp lá có lint/test sẵn (`worker-fast`), chỉ dùng skill trong Brief, ghi `skills_applied:` vào `.agents/log/<ID>.md` | Làm tác vụ `vừa`/`mạnh`, tự nạp skill ngoài Brief, lách CI, sửa `BRANCHES.md` / `published/` |
@@ -80,8 +80,8 @@
   - **Khóa 2 chế độ runtime:** (a) **MCP (`agm >= 0.11.2`)** dùng `agm mcp --role worker --skills <csv>`; (b) **Headless (`opencode run` / `agy -p`)** khóa quyền `"*": deny` chỉ cho `read` đúng `files_allowed`, Brief, `refs:` và `skill_refs:`.
 - **Ánh xạ bậc SNC → model ([bảng hợp đồng `harness:routing`](docs/OPENCODE-WORKERS-REVIEWER.md)):**
   - `nhanh` (`SNC 0–1`, `C = 0`, 1–2 tệp lá có lint/test) → OpenCode Free (`opencode/deepseek-v4.1-flash-free`).
-  - `vừa` (`SNC 2–3`, `C ≤ 1`, 3–5 tệp) → `agy` (`agy-gemini` `gemini-4-hydrogen-medium` hoặc **`agy-3p` `claude-sonnet-5-5-medium`** trên `win`/`wsl`) hoặc Codex WSL (`openai/gpt-6.1-sol`).
-  - `mạnh` (`SNC 4–6`, `C = 2` / `touches_hotspot: true`) → **Codex** (`openai/gpt-6.1-sol`) và **`agy`** (`agy-gemini` `gemini-4-hydrogen-medium` / `gemini-4-neon-medium` hoặc **`agy-3p` `claude-sonnet-5-5-medium` / `claude-opus-5-5-medium`** trên `win`/`wsl`); cấm giao `worker-fast`.
+  - `vừa` (`SNC 2–3`, `C ≤ 1`, 3–5 tệp) → `agy` (`agy-gemini` `gemini-4-hydrogen-medium` hoặc **`agy-3p` `claude-sonnet-5-5-medium`** trên `win`/`wsl`) hoặc Codex WSL (`openai/gpt-6.3-astra`).
+  - `mạnh` (`SNC 4–6`, `C = 2` / `touches_hotspot: true`) → **Codex** (`openai/gpt-6.3-astra`) và **`agy`** (`agy-gemini` `gemini-4-hydrogen-medium` / `gemini-4-neon-medium` hoặc **`agy-3p` `claude-sonnet-5-5-medium` / `claude-opus-5-5-medium`** trên `win`/`wsl`); cấm giao `worker-fast`.
 - **7 lớp kiểm chứng & công cụ chuẩn hóa quy tắc (Lint, Bombadil, TLA+, Lean 4):** xem SSOT tại [docs/VERIFICATION-LAYERS.md](docs/VERIFICATION-LAYERS.md) và [docs/ESLINT-CI-GUARDRAILS.md](docs/ESLINT-CI-GUARDRAILS.md).
 
 ---
@@ -91,6 +91,10 @@
 ### 2.1. Tra mã (Ưu tiên Source/Git; `.ua/` là tùy chọn)
 
 - **Mặc định:** Đọc trực tiếp mã nguồn, caller và test ở đúng worktree và SHA đang xét bằng Git / `rg` / IDE.
+- **Tham khảo mã nguồn mở (OSS-First) cho tính năng chưa quen thuộc (`SNC N = 2`):**
+  - Không tự viết code từ đầu khi xây tính năng hoặc kỹ thuật chưa quen thuộc (bỏ qua với bugfix/sửa nhỏ `≤ 3` tệp hoặc mẫu `N = 0` đã có sẵn trong repo).
+  - Ở pha `discovery` / `system-design` / `planning`, Điều phối viên / Kiến trúc sư (Opus, Claude CEO, `agy` Orchestrator; có thể offload bước khảo sát sang `agy` hoặc `gemini-api` mà không gửi mã/bí mật nội bộ) tìm kiếm và so sánh **2–3 dự án mã nguồn mở uy tín trên GitHub** (kiến trúc, trade-off, ca biên, mức bảo trì, **tương thích license**), chọn tái sử dụng thư viện sẵn có hoặc học mẫu triển khai đã kiểm chứng thay vì tự nghĩ cách triển khai phức tạp rồi sửa lỗi vòng lặp, và ghi gọn quyết định vào `.agents/decisions/<ID>.md` hoặc trường `refs:` trong Task Brief trước khi giao việc.
+  - Worker vẫn khóa phạm vi theo Brief, không tự lướt GitHub; mọi mã triển khai vẫn qua đầy đủ cổng tất định Lớp 1–6 và Reviewer độc lập Lớp 7.
 - **Công cụ tùy chọn (không bắt buộc):**
   - **Understand-Anything (`.ua/`):** chỉ bật với codebase rất lớn khó lần luồng; luôn xác nhận lại bằng source ở SHA hiện hành. Workers không đọc thẳng `.ua/knowledge-graph.json`. Nếu dựng trong worktree, tuân thủ [bài học UA trong worktree](docs/WINDOWS-AGENT-RUNTIME.md#13-understand-anything-in-a-worktree-2026-12-07).
   - **Orca & Obsidian:** xem [hướng dẫn đối chiếu worktree và mở vault `.agents/memory`](docs/WINDOWS-AGENT-RUNTIME.md#12-orca-worktrees-and-the-obsidian-memory-vault).
@@ -111,7 +115,7 @@
 
 | Vai trò | Quyền | Đường dẫn được ghi |
 |---|---|---|
-| **Điều phối viên / CEO hiện hành (Codex Win ở chế độ 4 vai trò; Claude CEO hoặc `agy` CEO thay thế khi Claude hết quota)** | **Approve, publish, update** | `.agents/memory/published/**`, `.agents/memory/HANDOFF.md`, dọn `inbox/` (và `.ua/**` nếu repo bật UA) |
+| **Điều phối viên / CEO hiện hành (Opus hoặc `agy` Orchestrator theo yêu cầu; Codex Win khi được giao điều phối; Claude CEO ở chế độ đa lane)** | **Approve, publish, update** | `.agents/memory/published/**`, `.agents/memory/HANDOFF.md`, dọn `inbox/` (và `.ua/**` nếu repo bật UA) |
 | **Codex WSL / Agy** | **Propose, review, flag conflicts** | `.agents/memory/inbox/<ID>-<agent>.md`, `.agents/reviews/<ID>-*.md`, `.agents/log/<ID>.md` |
 | **Workers** | **Write task logs** | `.agents/log/<ID>.md` |
 
@@ -135,11 +139,11 @@ Mọi bàn giao đi qua tệp `.agents/` (≤ 300 từ) + tin nhắn tín hiệu
 
 1. **Người dùng đặt trần và duyệt ngoại lệ; điều phối viên phân bổ** cho từng việc/lane, giữ dự phòng cho review/rework. Không tự bật **Extra Usage**, tăng trần hay dùng nguồn pay-as-you-go ngoài gói.
 2. **Không đếm trùng hạn mức dùng chung:** nhiều lane chia sẻ cùng gói (Claude / Codex / `agy`) chỉ định 1 đầu mối theo dõi tổng đã dùng + dự phòng.
-   - Dùng OpenCode Free (`opencode/deepseek-v4.1-flash-free`) cho `explore` và tác vụ `nhanh` tệp lá. Khi Free báo `429`/lỗi tool, dừng lượt, kiểm diff và chuyển sang `agy` effort `medium` hoặc `Codex` trong ngân sách; tuyệt đối không bỏ hậu tố `-free`.
-3. **Kiểm hạn mức trước mỗi đợt giao/review/nâng bậc:** chạy **`agm quota --refresh`** và **`agm quota --account wsl --refresh`** để cân bằng đủ cả `claude`, `codex`/`codex@wsl`, `agy-gemini`/`agy-gemini@wsl` và **`agy-3p`/`agy-3p@wsl`** (tránh để trống hạn mức `agy-3p` trên cả Windows lẫn WSL), đồng thời giữ Extra Usage TẮT trên [OpenCode Console](https://opencode.ai/docs/zen/#free-models). Dữ liệu stale/thiếu thì nhờ người dùng xác nhận.
-4. **Ngưỡng cảnh báo (70% đã dùng):** giữ phần còn lại cho việc ưu tiên và review/rework; **không bỏ review** để tiết kiệm chi phí. Cần tăng chi hỏi người dùng qua `agm send user --type QUESTION --task <ID> "..."`.
+   - Dùng **OpenCode Free-Only** (`opencode/deepseek-v4.1-flash-free`) cho `explore` và tác vụ `nhanh` tệp lá (gói `opencode-go` đã hủy hẳn). Khi Free báo `429`/lỗi tool, dừng lượt, kiểm diff và chuyển sang `agy` effort `medium` hoặc `Codex` gốc trong ngân sách; tuyệt đối không bỏ hậu tố `-free`, và **không chạy Codex (`openai/*`) qua OpenCode**.
+3. **Phân bổ đồng đều hạn mức trước mỗi đợt giao/review/nâng bậc:** chạy **`agm quota --refresh`** và **`agm quota --account wsl --refresh`** trên đủ mọi nhóm (`claude`, `codex`/`codex@wsl`, `agy-gemini`/`agy-gemini@wsl`, `agy-3p`/`agy-3p@wsl`, `agy-argon`/`agy-argon@wsl`), đồng thời giữ Extra Usage TẮT trên [OpenCode Console](https://opencode.ai/docs/zen/#free-models). Lọc quyền, nền tảng, SNC và tính độc lập họ model trước; với mỗi tài khoản thật lấy `% LEFT` thấp nhất giữa các cửa sổ áp dụng (không cộng hai client chung tài khoản; `stale`/thiếu coi là chưa rõ). Dưới **30%** ưu tiên san tải sang lane khác cùng model hoặc pool còn dư (san tải chỉ chuyển việc, không tự chuyển quyền CEO xuất bản); dưới **20%** giữ cho blocker.
+4. **Ngưỡng ưu tiên & không bỏ review:** giữ phần còn lại cho việc ưu tiên và review/rework; **không bỏ review** để tiết kiệm chi phí. Cần tăng chi hỏi người dùng qua `agm send user --type QUESTION --task <ID> "..."`.
 5. **Đối chiếu & an toàn dữ liệu:** không đưa khóa API hay ảnh chụp thanh toán vào repo; với `gemini-api` Free Tier không gửi `.env*` hay dữ liệu khách hàng thật.
-6. **Chuyển tài khoản OpenAI trong OpenCode:** xem [docs/CODEX-ENGINEERING.md](docs/CODEX-ENGINEERING.md#switching-openai-accounts-in-opencode-v242) và [docs/WINDOWS-AGENT-RUNTIME.md](docs/WINDOWS-AGENT-RUNTIME.md#2-opencode-run-is-non-interactive).
+6. **Không chạy Codex (`openai/*`) qua OpenCode:** xem lý do kỹ thuật và chính sách Free-Only tại [docs/CODEX-ENGINEERING.md](docs/CODEX-ENGINEERING.md#why-not-run-codex-via-opencode-openai) và [docs/WINDOWS-AGENT-RUNTIME.md](docs/WINDOWS-AGENT-RUNTIME.md#2-opencode-run-is-non-interactive).
 
 ### 3.2. Giao tiếp `agm`, `BRANCHES.md` & Xoay vòng ngữ cảnh
 

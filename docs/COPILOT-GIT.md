@@ -1,6 +1,6 @@
 # GitHub Copilot CLI (`copilot`) Guide — Git Version Manager (Multi-Lane Opt-In)
 
-> **Scope:** Used in **Multi-Lane mode ([BOT-CEO.md](../BOT-CEO.md))** when multiple parallel business lanes merge sequentially into `main`. In the default [four-role workflow](AGM-TEAM.md), **Codex Windows** handles integration directly and `copilot-git` is not required.
+> **Scope:** Used in **Multi-Lane mode ([BOT-CEO.md](../BOT-CEO.md))** when multiple parallel business lanes merge sequentially into `main`. In the default [four-role workflow](AGM-TEAM.md), **Codex Windows** handles integration directly under the user-selected Coordinator (Opus / `agy` Orchestrator / Codex) and `copilot-git` is not required.
 
 In Multi-Lane mode, GitHub Copilot CLI (`copilot-git`) is the **only agent** permitted to integrate (merge), manage history (`git revert`), and clean up merged worktrees/branches on `main`. It runs on your GitHub Copilot account and does not consume Claude or ChatGPT/Codex quotas.
 

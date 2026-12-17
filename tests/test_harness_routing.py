@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from harness_markdown import parse_document
 from harness_routing import (
-    ACCOUNT_LANES, AGY_HIGH, AGY_MEDIUM, BACKGROUND, CODE_HYGIENE, CODEX_SOL,
-    CONTRACTS, FREE_FLASH, SAFETY,
+    ACCOUNT_LANES, AGY_HIGH, AGY_MEDIUM, BACKGROUND, CODE_HYGIENE, CODEX_MODEL,
+    CODEX_SOL, CONTRACTS, FREE_FLASH, SAFETY,
     check_contracts, check_model_ids, contract,
 )
 from lint_harness import REQUIRED, lint
@@ -34,7 +34,7 @@ class ModelTests(unittest.TestCase):
 
     def test_confirmed_models(self):
         self.assertEqual(
-            self.codes("\n".join([FREE_FLASH, CODEX_SOL, AGY_MEDIUM, AGY_HIGH, *BACKGROUND.values()])),
+            self.codes("\n".join([FREE_FLASH, CODEX_MODEL, CODEX_SOL, AGY_MEDIUM, AGY_HIGH, *BACKGROUND.values()])),
             set(),
         )
 
@@ -110,6 +110,9 @@ class ModelTests(unittest.TestCase):
             "claude-opus-5-5-high",
             "claude-fable-5-2",
             "openai/gpt-6.1-sol",
+            "openai/gpt-6.2-sol",
+            "openai/gpt-6.2-astra",
+            "openai/gpt-6.3-astra",
         ):
             with self.subTest(valid=valid):
                 self.assertEqual(self.codes(valid), set())
@@ -216,11 +219,11 @@ class IntegrationTests(unittest.TestCase):
         guide = self.root / "docs/OPENCODE-WORKERS-REVIEWER.md"
         text = guide.read_text(encoding="utf-8")
         for role, current, wrong in (
-            ("explore", FREE_FLASH, CODEX_SOL),
-            ("worker", FREE_FLASH, CODEX_SOL),
+            ("explore", FREE_FLASH, CODEX_MODEL),
+            ("worker", FREE_FLASH, CODEX_MODEL),
             ("worker-fast", FREE_FLASH, AGY_MEDIUM),
             ("worker-mid", AGY_MEDIUM, FREE_FLASH),
-            ("worker-strong", CODEX_SOL, FREE_FLASH),
+            ("worker-strong", CODEX_MODEL, FREE_FLASH),
             ("reviewer", AGY_HIGH, FREE_FLASH),
         ):
             with self.subTest(role=role):
@@ -359,6 +362,8 @@ class IntegrationTests(unittest.TestCase):
             ("`model-family-not-account`", "`account-is-enough`"),
             ("`win-lane-only`", "`both-lanes`"),
             ("`active-claude-pool-win-wsl`", "`win-only-fallback`"),
+            ("`interactive-coordinator-co-arch-dev`", "`worker-only`"),
+            ("`integrate-verify-optional-coord`", "`publish-everywhere`"),
         ):
             with self.subTest(bad=bad):
                 path.write_text(original.replace(old, bad), encoding="utf-8")
@@ -388,6 +393,26 @@ class IntegrationTests(unittest.TestCase):
         bad = subprocess.run(args, capture_output=True, text=True, check=False)
         self.assertEqual(bad.returncode, 1, bad.stderr)
         self.assertIn("LINK007", {issue["code"] for issue in json.loads(bad.stdout)["issues"]})
+
+    def test_live_docs_forbid_wsl_sandbox_override_and_opencode_go(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        for rel in ("AGENTS-TUTORIAL.md", "docs/AGM-TEAM.md", "docs/CODEX-ENGINEERING.md"):
+            text = (repo_root / rel).read_text(encoding="utf-8")
+            self.assertNotIn("codex exec --sandbox workspace-write", text, rel)
+        opencode_doc = (repo_root / "docs/OPENCODE-WORKERS-REVIEWER.md").read_text(encoding="utf-8")
+        self.assertNotIn("opencode-go/", opencode_doc)
+
+    def test_oss_prior_art_rule_synced_across_core_guides(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        for rel in (
+            "AGENTS-TUTORIAL.md",
+            "BOT-CEO.md",
+            "docs/SKILL-ROUTING.md",
+            "docs/CLAUDE-ARCHITECT-CEO.md",
+            "templates/AGENTS.md",
+        ):
+            text = (repo_root / rel).read_text(encoding="utf-8")
+            self.assertIn("GitHub", text, rel)
 
 
 if __name__ == "__main__":

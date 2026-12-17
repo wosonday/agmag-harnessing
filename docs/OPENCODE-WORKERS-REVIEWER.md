@@ -1,6 +1,6 @@
 # OpenCode v2 Guide — Free Workers, Explore & Multi-Model Routing
 
-OpenCode v2 runs the read-only `explore` and narrow `worker-fast` roles on **OpenCode Free** (`opencode/deepseek-v4.1-flash-free`) in task worktrees. The `auditor` uses scripts/CI for deterministic checks. Medium and strong implementation tasks route to **`agy` (effort `medium`)** and **Codex (`openai/gpt-6.1-sol`)**; independent review routes to **`agy` (`gemini-4-hydrogen-high` → `gemini-4-neon-high`)** with read-only **Codex** as the cross-family fallback. *(OpenCode Go is retired from default routing; keep Extra Usage / pay-as-you-go disabled on the OpenCode console, and run `agm quota forget opencode-go` once the subscription ends.)*
+OpenCode v2 runs the read-only `explore` and narrow `worker-fast` roles on **OpenCode Free-Only** (`opencode/deepseek-v4.1-flash-free`) in task worktrees. The `auditor` uses scripts/CI for deterministic checks. Medium and strong implementation tasks route to **`agy` (effort `medium`)** and native **Codex (`openai/gpt-6.3-astra`)**; independent review routes to **`agy` (`gemini-4-hydrogen-high` → `gemini-4-neon-high`, or cross-family `agy-3p@wsl`)** with read-only native **Codex** (`scripts/wsl_agent.sh codex`) as the cross-family fallback. *(OpenCode Go is permanently cancelled; keep Extra Usage / pay-as-you-go disabled on the OpenCode console, and do not route `openai/*` through OpenCode.)*
 
 ## 1. Installation & Windows 11 Gotchas (verified on v2.3.2)
 
@@ -18,7 +18,7 @@ OpenCode v2 runs the read-only `explore` and narrow `worker-fast` roles on **Ope
 
 ## 2. Current Routing: OpenCode Free, Agy Medium, Codex and Scripts/CI
 
-For the [four-role team](AGM-TEAM.md), OpenCode Free handles `explore` and narrow `worker-fast` leaf tasks with tests; medium and strong coding tasks route to **`agy` effort `medium`** (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium`) and **Codex (`openai/gpt-6.1-sol`)**. Use scripts for deterministic work. Pin the full ID per run; this table is dispatch policy, not a change to machine-wide defaults.
+For the [four-role team](AGM-TEAM.md), OpenCode Free handles `explore` and narrow `worker-fast` leaf tasks with tests; medium and strong coding tasks route to **`agy` effort `medium`** (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium` / `claude-sonnet-5-5-medium`) and native **Codex (`openai/gpt-6.3-astra`)**. Use scripts for deterministic work. Pin the full ID per run; this table is dispatch policy, not a change to machine-wide defaults.
 
 <!-- harness:routing:start -->
 | Role | Preferred source | Scope |
@@ -26,10 +26,10 @@ For the [four-role team](AGM-TEAM.md), OpenCode Free handles `explore` and narro
 | `auditor` | `script/CI` | Lint/tests/build + diff/log checks; approved free/local LLM only for interpretation if needed; no code edits |
 | `explore` | `opencode/deepseek-v4.1-flash-free` | Read-only caller lookup, log summaries and report drafts. Cite file:line or the relevant log entry. |
 | `worker` | `opencode/deepseek-v4.1-flash-free` | Default OpenCode worker for small, specified leaf changes with lint/tests; route mid/strong work to Agy medium or Codex. |
-| `worker-fast` | `opencode/deepseek-v4.1-flash-free` | Narrow leaf edits (SNC 0–1, C=0, 1–2 files) with automated tests and deterministic guardrails. |
+| `worker-fast` | `opencode/deepseek-v4.1-flash-free` | Narrow leaf edits (SNC 0–1, C=0, no hotspot, 1–2 files) with automated tests and deterministic guardrails. |
 | `worker-mid` | `gemini-4-hydrogen-medium` | Mid-tier 3–5 file tasks (`agy-gemini` `hydrogen-medium`, `agy-3p` `claude-sonnet-5-5-medium` on `win`/`wsl`, or Codex WSL); never downgrade mid tasks to Free. |
-| `worker-strong` | `openai/gpt-6.1-sol` | Strong tier (`SNC 4–6` / `C = 2` / hotspot) on Codex WSL/Win, paired with `agy-gemini` (`hydrogen-medium` / `neon-medium`) and `agy-3p` (`claude-sonnet-5-5-medium` / `claude-opus-5-5-medium`) across `win`/`wsl`. |
-| `reviewer` | `gemini-4-hydrogen-high` | Fresh independent `agy` WSL session (`agy-gemini@wsl` `hydrogen-high`/`neon-high`, or `agy-3p@wsl` `claude-sonnet-5-5-high`/`claude-opus-5-5-high` for cross-family review of Gemini/Codex code); read-only Codex (`codex exec -o <file>`) as fallback. |
+| `worker-strong` | `openai/gpt-6.3-astra` | Strong tier (`SNC 4–6` / `C = 2` / hotspot) on native Codex WSL/Win (`gpt-6.3-astra`), paired with `agy-gemini` (`hydrogen-medium` / `neon-medium`) and `agy-3p` (`claude-sonnet-5-5-medium` / `claude-opus-5-5-medium`) across `win`/`wsl`. |
+| `reviewer` | `gemini-4-hydrogen-high` | Fresh independent `agy` WSL session (`agy-gemini@wsl` `hydrogen-high`/`neon-high`, or `agy-3p@wsl` `claude-sonnet-5-5-high`/`claude-opus-5-5-high` for cross-family review of Gemini/Codex code); read-only native Codex (`scripts/wsl_agent.sh codex`) as fallback. |
 <!-- harness:routing:end -->
 
 **Reviewer order (with `agy-3p` cross-family pool):** default review runs on `agy` WSL (`agy-gemini@wsl` `gemini-4-hydrogen-high` for non-Gemini diffs; **`agy-3p@wsl` `claude-sonnet-5-5-high`** for Gemini-authored diffs or to utilize spare `agy-3p@wsl` quota), hard/high-risk cases on `gemini-4-neon-high` or **`agy-3p@wsl` `claude-opus-5-5-high`**, cross-environment `agy` Win on the same bucket/model before switching families, read-only **Codex** (`codex exec -o <file>`) next, and Claude Code Opus last ([agy guide §1.5](AGY-GEMINI-OPUS.md#15-reviewer-routing-agy-gemini--agy-3p-cross-family--codex--claude-code)). Do **not** use OpenCode Free as a code reviewer, and never let `agy-3p` review Claude-authored code.
@@ -49,7 +49,7 @@ $null | opencode run --agent worker-fast --model opencode/deepseek-v4.1-flash-fr
 
 For `explore`, check citations and counts against the source; the draft goes to the report owner. For `worker-fast`, qualify on a disposable fixture first: verify the diff stays in scope, run the tests independently, and review the resulting change. Passing read-only work does not qualify an editor. Keep the normal Audit and independent Review on project work.
 
-Stop the Free attempt on `429`, unavailable model, or unreliable tool use. Preserve partial edits and check the diff before handing off. Escalate to `agy` effort `medium` (`gemini-4-hydrogen-medium`) or Codex (`openai/gpt-6.1-sol`) within an approved allocation; otherwise mark the task blocked. Never drop the `-free` suffix or switch aliases to get around a limit. Record the model, elapsed time, verdict and rework cost through review.
+Stop the Free attempt on `429`, unavailable model, or unreliable tool use. Preserve partial edits and check the diff before handing off. Escalate to `agy` effort `medium` (`gemini-4-hydrogen-medium`) or native Codex (`openai/gpt-6.3-astra`) within an approved allocation; otherwise mark the task blocked. Never drop the `-free` suffix or switch aliases to get around a limit. Record the model, elapsed time, verdict and rework cost through review.
 
 **Windows pilot (2026-12-07, OpenCode 2.4.5):** On a synthetic fixture, Free `explore` identified the only caller at `labels.py:5` and the failed case at `run.log:2` (`ONE` expected, `MANY` actual). It also tried to read files outside the brief; scoped permissions held and the fixture stayed unchanged. In a fresh `worker-fast` session, the same model edited only one line for the singleton case. An independent diff check and runner verified both the function and its caller for counts −1, 0, 1 and 2. This qualifies that narrow edit, not multi-file work or a percentage of quota saved.
 
@@ -57,23 +57,18 @@ Stop the Free attempt on `429`, unavailable model, or unreliable tool use. Prese
 
 - Keep `tier: nhanh | vừa | mạnh` for template compatibility; record **interactive/background** requirements and deadlines separately. Slow does not mean weak.
 - `worker-fast` (OpenCode Free): edit 1–2 leaf files → lint + typecheck/tests → log → commit in a disposable worktree. Unreliable tool calling disqualifies it from real code tasks.
-- `worker-mid` / `worker-strong`: run on **Codex** (`openai/gpt-6.1-sol`) or **`agy` effort `medium`** (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium` with `--mode accept-edits --sandbox`).
+- `worker-mid` / `worker-strong`: run on native **Codex** (`openai/gpt-6.3-astra` via `scripts/wsl_agent.sh codex-impl` on WSL or interactive Codex on Windows) or **`agy` effort `medium`** (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium` / `claude-sonnet-5-5-medium` with `--mode accept-edits --sandbox`).
 - Open a fresh Reviewer session with only task/diff/log/test evidence, not the worker's reasoning history. Keep model-family independence when Gemini or Codex authored the code.
 - After two failed fixes, the CEO reassesses the brief and capability. Escalate to Codex or `agy` Neon/Opus within allocation, retaining the worktree.
 
-### Retire OpenCode Go Cleanly (Sunset After 2026-12-22)
+### OpenCode Free-Only Policy (OpenCode Go Cancelled)
 
-**Completed in `agent-tutorial` (2026-12-12):**
-- Updated `scripts/harness_routing.py` and all operational docs to retire OpenCode Go from default routing (`explore`/`worker`/`worker-fast` → OpenCode Free; `worker-mid` → `agy` effort `medium` or Codex WSL; `worker-strong` → Codex + `agy` effort `medium`; `reviewer` → `agy` WSL → `agy` Win → read-only Codex → Claude Opus).
-- Enforced Architect / CEO / Reviewer skill designation via Brief (`skills:` + `skill_refs:`, Reviewer `required_skills:`, worker `skills_applied:`), supporting both `agm mcp --role worker --skills <csv>` and headless `agm skills resolve` + default-deny `read` allowlist, checked by `templates/check_brief.py` and `templates/check_review.py`.
-- Added `.gitattributes` (LF enforcement), normalized CRLF files, fixed `BOT-CEO.md` (`### 2.1.`), `CLAUDE-ARCHITECT-CEO.md` (`§4.1`), and `docs/README.md` (`AGM-TEAM.md` index row), and updated unit tests.
+OpenCode Go is permanently cancelled, and OpenCode runs **strictly Free-Only** in default harness dispatch:
 
-**Deferred machine, account & remote cleanup (run after 2026-12-22):**
-1. **OpenCode Console / account:** Confirm the Go subscription is cancelled and Extra Usage / pay-as-you-go is **OFF** so a model typo cannot incur API charges; inspect `opencode auth list` and remove unused Go credentials if present.
-2. **Verify Free endpoints:** Check active Free IDs with `opencode models | Select-String '-free$'` (PowerShell) and always pass `--model opencode/deepseek-v4.1-flash-free` explicitly to `opencode run`.
-3. **Remove Go from `~/.agmag/providers.toml` and `agm.db`:** Remove `[providers."opencode-go"]`, any `[templates.*]` mapped to `provider = "opencode-go"`, and any Go references in `[workflow]`; then run `agm budget ls` → `agm budget rm <provider:opencode-go:...>` (if set) → `agm quota forget opencode-go` ([AGM guide §14.5](AGM-0.4.0-GUIDE.md#145-bản-0114)) and `agm daemon restart`.
-4. **Sync local worker profiles/templates:** Update `.opencode/agent/worker-*.md` and `herdr-core` templates to pin `opencode/deepseek-v4.1-flash-free` for `worker-fast` with `agm mcp --role worker --skills <csv>` (or headless `read` allowlist on `skill_refs:`).
-5. **Re-verify & sync remote:** Run `agm quota --refresh` for Claude, Codex, and `agy` across `win` and `wsl` ([budget policy](../AGENTS-TUTORIAL.md#311-điều-phối-kinh-phí-ai)), run Fast/Full Gate (`scripts/lint_harness.py` + `unittest`), and push any finalized updates to your remote repository after approval.
+1. **Allowed Free roles & strict pin:** Only `explore` (read-only) and `worker`/`worker-fast` (`SNC 0–1`, `C = 0`, `touches_hotspot: false`, 1–2 leaf files with lint/tests) run on OpenCode, pinned explicitly to `--model opencode/deepseek-v4.1-flash-free` (verified via `opencode models | Select-String '-free$'`). Never auto-fallback to another model, drop `-free`, or route `worker-mid`/`worker-strong`/`reviewer` to Free.
+2. **Do NOT run Codex (`openai/*`) via OpenCode:** Under strict Free-Only, `opencode run --standalone -m openai/...` is removed from dispatch and automatic fallback because OpenCode lacks WSL `bwrap` secret-deny isolation, hides ChatGPT usage from `opencode.db` and `agm quota`, and mutates credentials machine-wide. See [Codex Engineering §2](CODEX-ENGINEERING.md#why-not-run-codex-via-opencode-openai).
+3. **File/shell/tool boundaries remain mandatory:** `agm mcp --role worker --skills <csv>` scopes skills only; always keep `"*": deny` file/shell/tool restrictions in `.opencode/agent/*.md` and Extra Usage / pay-as-you-go **OFF** on [OpenCode Console](https://opencode.ai/docs/zen/#free-models).
+4. **Local machine cleanup checklist (outside the repo):** Remove `[providers."opencode-go"]` and Go mappings from `~/.agmag/providers.toml`, run `agm budget rm <scope>` + `agm quota forget opencode-go` + `agm daemon restart` ([AGM guide §5](AGM-0.4.0-GUIDE.md#145-bản-0114)), and update personal `~/.config/opencode/opencode.json` defaults away from retired `opencode-go` or stale `-free` slugs.
 
 ### Shared Context, Memory & Compact Ponytail for Workers
 

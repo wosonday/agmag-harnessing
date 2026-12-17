@@ -1,6 +1,6 @@
 # Skill Routing by Phase, Role and Work Type
 
-The [four-role team](AGM-TEAM.md) uses OpenCode Free (`opencode/deepseek-v4.1-flash-free`) for narrow leaf `worker-fast` tasks, and **Codex (`openai/gpt-6.1-sol`)** + **`agy` effort `medium`** (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium`) for `worker-mid` and `worker-strong`. The tier determines model routing, scope, tests and review.
+The [four-role team](AGM-TEAM.md) uses OpenCode Free-Only (`opencode/deepseek-v4.1-flash-free`) for narrow leaf `worker-fast` tasks, and native **Codex (`openai/gpt-6.3-astra`)** + **`agy` effort `medium`** (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium` / `claude-sonnet-5-5-medium`) for `worker-mid` and `worker-strong`. The tier determines model routing, scope, tests and review.
 
 This is the operational guide for selecting skills alongside Ponytail in [AGENTS-TUTORIAL.md](../AGENTS-TUTORIAL.md). Use `agm skills resolve <csv>` to resolve a comma-separated list to local `SKILL.md` paths; check the target client's actual skill IDs separately.
 
@@ -34,7 +34,11 @@ Map the total **SNC score (`S + N + C`, 0-6)** and any hotspot flag to the execu
 | **2-3** (with `C <= 1`) | `vừa` (`worker-mid`: `agy` effort `medium` or Codex WSL) | Direct `implementation` with one primary workflow (`test-driven-development` or `systematic-debugging`) plus one domain skill |
 | **4-6**, `C = 2`, or `touches_hotspot: true` | `mạnh` (`worker-strong`: Codex or `agy` effort `medium`) | Do **not** dispatch to `worker-fast` (OpenCode Free); run `system-design` / `adr` / `writing-plans` first when `N = 2`, and require independent cross-family review for high-risk paths |
 
-The canonical implementation of this mapping is `get_tier()` in `scripts/harness_routing.py`, and Task Briefs may include `snc: S/N/C` (checked by `templates/check_brief.py`). When `C = 2`—or when a flow involves event ordering, retries, or multi-state transitions even with `C < 2`—**assess** whether opt-in Layer 4 TLA+/TLC modeling applies ([VERIFICATION-LAYERS.md](VERIFICATION-LAYERS.md#6-layer-4-opt-in-tla--tlc-statechart-playbook)); do not default to TLA+ for CRUD or UI work, and treat `/statechart` or `/create-formal-verification-skill` as optional repo patterns resolved via `skill_refs` only if installed.
+The canonical implementation of this mapping is `get_tier()` in `scripts/harness_routing.py`, and Task Briefs may include `snc: S/N/C` (checked by `templates/check_brief.py`).
+
+- **OSS Prior-Art Research (`N = 2` / Unfamiliar Features):** Before coding an unfamiliar feature or technique from scratch (when no proven pattern exists in-repo; skip for `N = 0` mechanical edits or familiar `≤ 3` file fixes), the Coordinator/Architect searches and compares **2–3 established GitHub open-source implementations** during `discovery` / `system-design` / `planning` (comparing architecture, trade-offs, edge cases, maintenance, and **license compatibility**; optionally offloading the comparison to `agy` or `gemini-api` without sending repo secrets). Choose whether to adopt an existing package or adapt a proven pattern, and record the decision in `.agents/decisions/<ID>.md` or Brief `refs:` before dispatching workers—avoiding trial-and-error coding, wasted tokens, and unnecessary custom complexity. Workers remain scope-locked to the Brief and do not browse GitHub.
+
+When `C = 2`—or when a flow involves event ordering, retries, or multi-state transitions even with `C < 2`—**assess** whether opt-in Layer 4 TLA+/TLC modeling applies ([VERIFICATION-LAYERS.md](VERIFICATION-LAYERS.md#6-layer-4-opt-in-tla--tlc-statechart-playbook)); do not default to TLA+ for CRUD or UI work, and treat `/statechart` or `/create-formal-verification-skill` as optional repo patterns resolved via `skill_refs` only if installed.
 
 ## 2. Canonical Workflow Matrix
 
