@@ -113,7 +113,7 @@ Run from the repository root after editing docs, contracts, or scripts:
 # Fast Gate (Python 3.11+ only, offline, no API keys)
 python -B scripts/lint_harness.py
 
-# Full Gate (includes real Git + Bash guardrail fixture tests)
+# Full Gate (includes real Git + Bash guardrail fixture tests; on Windows also WSL Ubuntu-D)
 $env:HARNESS_REQUIRE_TOOLS="1"
 python -B -m unittest discover -s tests -v
 ```
