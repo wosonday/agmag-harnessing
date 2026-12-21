@@ -185,8 +185,8 @@ Add an item to `verify:` **only when its trigger applies to the task**, so promp
 | Trigger in the task | Add to `verify:` | Seen in |
 |---|---|---|
 | Uses a new env var, CLI flag or external API name | Show the name exists: cite `file:line` or the `--help`/docs line in the log before using it | `HERDR_TERMINAL` instead of `HC_TERMINAL_ID` (3 rounds) |
-| Mocks an external tool or service | Record one real output, including a failure case, before writing the mock | A CLI returned `ok:true` exit 0 for a missing DOI; the mock assumed an error |
-| A test asserts elapsed time | Assert against the named timeout constant with at least 2× margin; no bare numbers | 8 s limit asserted with 0.7 s margin (flaky) |
+| Mocks an external tool or service | Record one real output, including a failure case, before writing the mock; if the service is unreachable from the sandbox, cite its docs or an existing captured fixture instead | A CLI returned `ok:true` exit 0 for a missing DOI; the mock assumed an error |
+| A test asserts elapsed time | Make the upper bound at least 2× the expected duration and write it from the named constant (e.g. `<= 2 * FETCH_TIMEOUT`); no bare numbers | 8 s timeout asserted as `<= 8` s while runs took 8.3 s (flaky) |
 | The project ships on Windows and Linux | Run the tests on each target; a skip on one platform counts as not run | Green in WSL, red on Windows (path case, `csv` behavior) |
 | `goal:` lists several requirements | In the log, map each requirement to the `file:line` that meets it | `print_quota` ignored the requested `stale` label |
 

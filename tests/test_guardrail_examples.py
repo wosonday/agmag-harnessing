@@ -283,7 +283,9 @@ class CheckGuardrailsScriptTests(GitFixtureMixin, unittest.TestCase):
     def test_rust_underscore_binding_of_a_name_rejected(self):
         # `let _ = name;` only silences an unused-binding warning (seen in codex-quota-stale review).
         for body in ("fn f() {\n    let snap_val = 1;\n    let _ = snap_val;\n}\n",
-                     "fn g(guard: u8) {\n    let _ = &guard;\n}\n"):
+                     "fn g(guard: u8) {\n    let _ = &guard;\n}\n",
+                     "fn g(guard: u8) {\n    let _ = &mut guard ; // keep\n}\n",
+                     "fn g(r#type: u8) {\n    let _ = r#type;\n}\n"):
             with self.subTest(body=body):
                 self.setUp()
                 self.write("src/lib.rs", body)
