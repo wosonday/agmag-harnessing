@@ -23,6 +23,8 @@ RUST_BYPASS = re.compile(
     r"#!?\[\s*(?:(?:allow|expect)\s*\(|cfg_attr\s*\([^]]*\ballow\s*\()",
     re.DOTALL,
 )
+# `let _ = name;` (or `&name`) exists only to silence an unused-binding warning; discarding a call's result is fine.
+RUST_UNDERSCORE_BINDING = re.compile(r"^\s*let\s+_\s*=\s*&?\s*[A-Za-z_][A-Za-z0-9_]*\s*;")
 
 STATIC_CONFIG_PATTERNS = (
     re.compile(r"(^|/)(?:eslint\.config\.[^/]+|\.eslintrc[^/]*|\.eslintignore)$"),
@@ -192,6 +194,15 @@ def check_bypasses(repo: Path, rev_range: str) -> list[Finding]:
                     )
             elif ext in RS_EXTS:
                 rust_block.append((next_line, content))
+                if RUST_UNDERSCORE_BINDING.match(content):
+                    findings.append(
+                        Finding(
+                            current_path,
+                            next_line,
+                            "GUARD001",
+                            "Added `let _ = <name>;` that only silences an unused binding: remove the binding.",
+                        )
+                    )
             next_line += 1
         elif line.startswith("\\"):
             continue
