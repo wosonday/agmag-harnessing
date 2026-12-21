@@ -251,11 +251,53 @@ class CodexImplFrictionTests(CodexImplCase):
         self.assertEqual(len(self.frictions(self.task_log)), 1)
 
     def test_explicit_task_log_wins_over_agents_log(self):
-        target = Path(self.tmp.name) / "elsewhere" / "frictions.md"
-        target.parent.mkdir()
-        self.run_task(self.report, FAKE_EXIT="7", WSL_AGENT_TASK_LOG=lin(target))
-        self.assertEqual(len(self.frictions(target)), 1)
-        self.assertFalse(self.task_log.exists())
+        # str(target) is a Windows path when the suite runs on Windows: the script must convert it.
+        for idx, form in enumerate((lin, str)):
+            with self.subTest(form=form.__name__):
+                target = Path(self.tmp.name) / f"elsewhere-{idx}" / "frictions.md"
+                target.parent.mkdir()
+                self.run_task(Path(self.tmp.name) / f"ex-{idx}" / "report.md", FAKE_EXIT="7",
+                              WSL_AGENT_TASK_LOG=form(target))
+                self.assertEqual(len(self.frictions(target)), 1)
+                self.assertFalse(self.task_log.exists())
+
+    def test_usage_limit_needs_nonzero_exit_and_loses_to_timeout(self):
+        cases = (("codex-timeout", {"FAKE_EXIT": "124", "FAKE_STDERR": USAGE_LIMIT}),
+                 ("codex-approval-rejected", {"FAKE_STDERR": USAGE_LIMIT + "\n" + APP_ERROR}))
+        for idx, (slug, env) in enumerate(cases):
+            with self.subTest(slug=slug):
+                self.task_log.write_text("# t-1\n", encoding="utf-8")
+                self.run_task(Path(self.tmp.name) / f"ul-{idx}" / "report.md", **env)
+                self.assertRegex(self.frictions(self.task_log)[0], rf"^- friction: {slug} ")
+        self.task_log.write_text("# t-1\n", encoding="utf-8")
+        done = self.run_task(Path(self.tmp.name) / "ul-ok" / "report.md", FAKE_STDERR=USAGE_LIMIT)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.frictions(self.task_log), [])
+
+    def test_usage_limit_text_in_earlier_output_is_not_a_usage_limit(self):
+        # Codex printed a file holding the phrase, worked on, then failed for another reason.
+        log = "exec\ncat notes.md\n succeeded in 3ms:\n" + USAGE_LIMIT + "\n" + "\n".join(
+            f"codex\nstep {n}" for n in range(10))
+        self.run_task(self.report, FAKE_EXIT="7", FAKE_STDERR=log)
+        self.assertRegex(self.frictions(self.task_log)[0], r"^- friction: codex-exit-nonzero ")
+
+    def test_unwritable_destination_warns_and_still_fails_the_run(self):
+        done = self.run_task(self.report, FAKE_EXIT="7",
+                             WSL_AGENT_TASK_LOG=lin(Path(self.tmp.name) / "missing" / "log.md"))
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("cannot record friction codex-exit-nonzero", done.stderr)
+
+    def test_recorded_model_drops_openai_prefix(self):
+        self.run_task(self.report, "openai/model-x", FAKE_EXIT="7")
+        self.assertRegex(self.frictions(self.task_log)[0],
+                         self.LINE_RE.format(slug="codex-exit-nonzero", exit="7", model="model-x"))
+
+    def test_log_without_final_newline_still_gets_its_own_line(self):
+        self.task_log.write_text("# t-1\n- skills_applied: none", encoding="utf-8")
+        self.run_task(self.report, FAKE_EXIT="7")
+        lines = self.task_log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines[1], "- skills_applied: none")
+        self.assertRegex(lines[2], r"^- friction: codex-exit-nonzero ")
 
     def test_existing_agents_log_wins_over_report_dir(self):
         self.run_task(self.report, FAKE_EXIT="7")

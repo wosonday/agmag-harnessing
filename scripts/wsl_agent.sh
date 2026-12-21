@@ -147,8 +147,11 @@ record_friction() {
     else
         dest="$(dirname "$out")/friction.log"
     fi
+    # A log without a final newline would glue the line to the previous one, and FRICTION_RE would miss it.
+    local lead=""
+    [ -s "$dest" ] && [ -n "$(tail -c 1 "$dest")" ] && lead=$'\n'
     # One printf, one short line: a single O_APPEND write, so parallel runs do not interleave.
-    printf -- '- friction: %s exit=%s model=%s brief=%s ts=%s\n' "$slug" "$code" "${model:-default}" \
+    printf -- '%s- friction: %s exit=%s model=%s brief=%s ts=%s\n' "$lead" "$slug" "$code" "${model:-default}" \
         "$(basename "$brief")" "$(date -u +%FT%TZ)" >> "$dest" \
         || echo "wsl_agent: cannot record friction $slug in $dest" >&2
 }
@@ -182,7 +185,8 @@ run_codex_impl() {
         final=1
         record_friction "${fr[@]}" codex-timeout "$code" "$cli_model" "$brief"
         agm_finish "$code"
-    elif [ "$code" -ne 0 ] && grep -qi "hit your usage limit" "$out.log"; then
+    # Codex prints the quota error last; earlier text may be a file it printed that holds the same phrase.
+    elif [ "$code" -ne 0 ] && tail -n 5 "$out.log" | grep -qi "hit your usage limit"; then
         echo "codex-impl: FAIL usage limit reached (exit=$code): move the task to another lane or pool"
         final=1
         record_friction "${fr[@]}" codex-usage-limit "$code" "$cli_model" "$brief"
