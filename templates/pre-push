@@ -1,0 +1,4 @@
+#!/bin/sh
+# Looks through a push before it leaves. Copy this file to .git/hooks/pre-push; a new clone has no hook.
+tools="$(git rev-parse --git-common-dir)/../.agents/tools"
+exec "$(command -v python || command -v python3)" -B "$tools/check_push.py" "$@"

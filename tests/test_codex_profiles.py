@@ -1,15 +1,18 @@
-from pathlib import Path
+import re
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import tomllib
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
-sys.path.insert(0, str(SCRIPTS))
+from harness_support import ROOT, import_script
 
-import codex_profiles  # noqa: E402
-from codex_profiles import apply, installed, legacy_writable, remove, render  # noqa: E402
+SCRIPTS = ROOT / "scripts"
+codex_profiles = import_script("codex_profiles")
+apply, installed, remove = codex_profiles.apply, codex_profiles.installed, codex_profiles.remove
+legacy_writable, render = codex_profiles.legacy_writable, codex_profiles.render
 
 CONFIG = '''model = "gpt-x"
 model_reasoning_effort = "high"
@@ -50,6 +53,19 @@ class RenderTests(unittest.TestCase):
         self.assertIs(perms["learn-setup"]["network"]["enabled"], True)
         self.assertIs(perms["learn"]["network"]["enabled"], False)
         self.assertEqual(perms["learn-setup"]["filesystem"]["/h/.cache/uv"], "write")
+
+    def test_codex_may_write_its_log_but_not_the_brief(self):
+        """`:workspace` keeps .agents/ read-only, and a run that cannot write its log ends as INCOMPLETE."""
+        perms = tomllib.loads(BLOCK)["permissions"]
+        self.assertEqual(perms["secrets"]["filesystem"][":workspace_roots"], {".agents/log": "write"})
+        for name in ("review", "learn", "learn-setup"):
+            self.assertNotIn(":workspace_roots", perms[name]["filesystem"], name)
+
+    def test_every_expected_answer_has_a_probe(self):
+        probed = set(re.findall(r"probe (\w+) '", codex_profiles.PROBE))
+        self.assertEqual(probed, set(codex_profiles.EXPECT))
+        self.assertEqual(codex_profiles.EXPECT["write_task_log"], ("YES", "no", "no", "no"))
+        self.assertEqual(codex_profiles.EXPECT["write_brief"], ("no", "no", "no", "no"))
 
     def test_render_denies_symlink_targets_not_links(self):
         links = {"/h/.aws": "/mnt/c/Users/u/.aws", "/h/.azure": "/elsewhere/azure"}
@@ -137,6 +153,16 @@ class CliTests(unittest.TestCase):
             self.assertEqual(run_cli("uninstall", *common).returncode, 0)
             self.assertEqual(config.read_bytes(), CONFIG.encode("utf-8"))
 
+    def test_the_copy_is_as_private_as_the_original(self):
+        """The settings may hold keys of other tools. Windows keeps only `read-only`, which is enough to see it copied."""
+        with TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config.toml"
+            config.write_bytes(CONFIG.encode("utf-8"))
+            config.chmod(0o400)
+            codex_profiles._backup(config)
+            copy = next(Path(tmp).glob("config.toml.bak-harness-*"))
+            self.assertEqual(copy.stat().st_mode, config.stat().st_mode)
+
     def test_status_drift(self):
         with TemporaryDirectory() as tmp:
             home = Path(tmp)
@@ -174,13 +200,9 @@ class ReviewFixTests(unittest.TestCase):
             self.assertEqual((Path(tmp) / "config.toml").read_text(encoding="utf-8"), broken)
 
     def test_windows_home_must_be_a_drive_path(self):
-        real = codex_profiles.subprocess.run
-        codex_profiles.subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a, 1, stdout="", stderr="")
-        try:
-            with self.assertRaises(ValueError):
-                codex_profiles.windows_home()
-        finally:
-            codex_profiles.subprocess.run = real
+        failed = subprocess.CompletedProcess("cmd.exe", 1, stdout="", stderr="")
+        with patch.object(codex_profiles.subprocess, "run", return_value=failed), self.assertRaises(ValueError):
+            codex_profiles.windows_home()
 
 
 if __name__ == "__main__":

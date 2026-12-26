@@ -189,6 +189,10 @@ Add an item to `verify:` **only when its trigger applies to the task**, so promp
 | A test asserts elapsed time | Make the upper bound at least 2× the expected duration and write it from the named constant (e.g. `<= 2 * FETCH_TIMEOUT`); no bare numbers | 8 s timeout asserted as `<= 8` s while runs took 8.3 s (flaky) |
 | The project ships on Windows and Linux | Run the tests on each target; a skip on one platform counts as not run | Green in WSL, red on Windows (path case, `csv` behavior) |
 | `goal:` lists several requirements | In the log, map each requirement to the `file:line` that meets it | `print_quota` ignored the requested `stale` label |
+| Compares decimal numbers with a threshold | State the allowed error in the brief; test a value exactly on the limit as `float32` and as `float64` | The same threshold rule failed in four review rounds |
+| Refactors code that writes results | Export every output before and after, and compare values, attributes and types | Tests checked a few values only, not attributes or types |
+| Reuses saved results | Put the formula version and the inputs into the key; test that a changed formula is computed again | Files computed with the old formula were reused (2 rounds) |
+| Matches coordinates, units or calendars from files | State unit, order, direction and tolerance in the brief; compare with a file whose answer is known | Matching grid cells took six review rounds |
 
 Rust `let _ = name;` needs no item: `check_guardrails.py` rejects it (GUARD001).
 

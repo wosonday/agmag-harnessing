@@ -1,22 +1,24 @@
 """Tests for starter templates/AGENTS.md, check_brief.py, check_review.py, and ratchet_report.py."""
 
-from datetime import date
 import io
 import json
-from pathlib import Path
 import sys
-from tempfile import TemporaryDirectory
 import unittest
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "templates"))
-sys.path.insert(0, str(ROOT / "scripts"))
+from harness_support import ROOT, import_script, run
 
-from check_brief import get_tier as brief_get_tier, validate_brief_text
-from check_review import ALLOWED_CLASSES, infer_round, validate_review_text
-from harness_routing import CODE_HYGIENE, get_tier as routing_get_tier
-from ratchet_report import main as ratchet_main, scan_experience, scan_logs, scan_reviews
+check_brief = import_script("check_brief")
+check_review = import_script("check_review")
+harness_routing = import_script("harness_routing")
+ratchet_report = import_script("ratchet_report")
+validate_brief_text = check_brief.validate_brief_text
+infer_round, validate_review_text = check_review.infer_round, check_review.validate_review_text
+scan_experience, scan_logs = ratchet_report.scan_experience, ratchet_report.scan_logs
+scan_reviews = ratchet_report.scan_reviews
 
 
 class TemplateStarterTests(unittest.TestCase):
@@ -88,6 +90,28 @@ class CheckBriefTests(unittest.TestCase):
         )
         self.assertTrue(validate_brief_text(none_refs))
 
+    def test_files_allowed_names_files_not_patterns(self):
+        """The gate compares whole paths: `src/**` or `src/` would refuse every file, after the work is done."""
+        line = "files_allowed: src/total.rs, tests/total.rs"
+        for value in ("src/**", "src/total.rs, tests/*", "src/", "src\\", "*"):
+            with self.subTest(value=value):
+                errors = validate_brief_text(self.VALID_FEATURE.replace(line, f"files_allowed: {value}"))
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("name each file", errors[0])
+        nothing = validate_brief_text(self.VALID_FEATURE.replace(line, "files_allowed: , ,"))
+        self.assertEqual(nothing, ["files_allowed: cannot be empty."])
+        for value in ("app/[id]/page.tsx", "docs/số liệu.md, src/a.py,"):
+            with self.subTest(value=value):
+                self.assertEqual(validate_brief_text(self.VALID_FEATURE.replace(line, f"files_allowed: {value}")), [])
+
+    def test_messages_keep_their_vietnamese_words(self):
+        with TemporaryDirectory() as folder:
+            brief = Path(folder) / "t-1.md"
+            brief.write_text(self.VALID_FEATURE.replace("tier: vừa", "tier: lạ"), encoding="utf-8")
+            result = run(sys.executable, "-B", str(ROOT / "templates/check_brief.py"), str(brief), cwd=ROOT)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("got 'lạ'", result.stderr)
+
     def test_valid_local_path_and_runtime_skill_refs_pass(self):
         local_refs = self.VALID_FEATURE.replace(
             "skill_refs: skill://tdd/SKILL.md, skill://rust/SKILL.md",
@@ -101,8 +125,8 @@ class CheckBriefTests(unittest.TestCase):
                 for c in range(3):
                     for hotspot in (False, True):
                         self.assertEqual(
-                            brief_get_tier(s, n, c, touches_hotspot=hotspot),
-                            routing_get_tier(s, n, c, touches_hotspot=hotspot),
+                            check_brief.get_tier(s, n, c, touches_hotspot=hotspot),
+                            harness_routing.get_tier(s, n, c, touches_hotspot=hotspot),
                         )
 
 
@@ -141,7 +165,55 @@ class CheckReviewTests(unittest.TestCase):
         self.assertTrue(validate_review_text(bad_review, expected_sha="deadbeef", round_num=1))
 
     def test_allowed_classes_covers_code_hygiene_contract(self):
-        self.assertTrue(set(CODE_HYGIENE.keys()) <= ALLOWED_CLASSES)
+        self.assertTrue(set(harness_routing.CODE_HYGIENE.keys()) <= check_review.ALLOWED_CLASSES)
+
+
+class CommandLineTests(unittest.TestCase):
+    def test_exit_codes_in_both_formats(self):
+        """0: valid. 1: errors. 2: the file could not be read. An agent and CI read only this number."""
+        brief, review = CheckBriefTests.VALID_FEATURE, "sha: abc1234\nverdict: PASS\n"
+        with TemporaryDirectory(prefix="harness-cli-") as folder:
+            for name, good, bad in (
+                ("check_brief", brief, brief.replace("goal:", "aim:")),
+                ("check_review", review, review.replace("sha:", "commit:")),
+            ):
+                script = str(ROOT / f"templates/{name}.py")
+                for file, text, code in (("good.md", good, 0), ("bad.md", bad, 1), ("missing.md", None, 2)):
+                    with self.subTest(script=name, file=file):
+                        path = Path(folder) / f"{name}-{file}"
+                        if text is not None:
+                            path.write_text(text, encoding="utf-8")
+                        plain = run(sys.executable, "-B", script, str(path), cwd=ROOT)
+                        self.assertEqual((plain.returncode, bool(plain.stderr)), (code, code > 0), plain.stderr)
+                        coded = run(sys.executable, "-B", script, str(path), "--format", "json", cwd=ROOT)
+                        report = json.loads(coded.stdout)
+                        self.assertEqual((coded.returncode, report["valid"]), (code, code == 0))
+                        self.assertEqual(bool(report["errors"]), code > 0)
+
+    def test_an_empty_shell_variable_does_not_switch_a_check_off(self):
+        script = str(ROOT / "templates/check_review.py")
+        with TemporaryDirectory(prefix="harness-cli-") as folder:
+            review = Path(folder) / "t-1-1.md"
+            review.write_text("sha: abc1234\nverdict: PASS\n", encoding="utf-8")
+            for flag in ("--expected-sha", "--head"):
+                for value in ("", " "):
+                    with self.subTest(flag=flag, value=value):
+                        result = run(sys.executable, "-B", script, str(review), flag, value, cwd=ROOT)
+                        self.assertEqual(result.returncode, 2, result.stdout)
+                        self.assertIn(f"argument {flag}: ", result.stderr)
+
+    def test_the_ratchet_report_names_a_folder_that_is_not_there(self):
+        script = str(ROOT / "templates/ratchet_report.py")
+        with TemporaryDirectory(prefix="harness-cli-") as folder:
+            (Path(folder) / "reviews").mkdir()
+            for args in (("no-reviews",), ("reviews", "--logs", "no-logs"), ("reviews", "--experience", "no-file.md")):
+                with self.subTest(args=args):
+                    plain = run(sys.executable, "-B", script, *args, cwd=Path(folder))
+                    self.assertEqual(plain.returncode, 2, plain.stdout)
+                    self.assertIn(args[-1], plain.stderr)
+                    coded = run(sys.executable, "-B", script, *args, "--format", "json", cwd=Path(folder))
+                    self.assertEqual(coded.returncode, 2)
+                    self.assertIn(args[-1], json.loads(coded.stdout)["error"])
 
 
 class RatchetReportTests(unittest.TestCase):
@@ -176,11 +248,11 @@ class RatchetReportTests(unittest.TestCase):
                 "\n".join([
                     "- EXP-001 · checked: 2026-12-01 · status: open · fresh open",
                     "- EXP-002 · checked: 2026-10-01 · status: open · old open",
-                    "- EXP-003 · checked: bad-date · status: open · invalid date",
+                    "- EXP-003 · checked: 2026-02-30 · status: open · invalid date",
                     "- EXP-004 · status: open · missing date",
                     "- EXP-005 · checked: 2026-09-01 · status: pushed-down(script) · already automated",
                 ]) + "\n",
-                encoding="utf-8",
+                encoding="utf-8-sig",  # as PowerShell 5 writes it
             )
             report = scan_experience(exp, ttl_days=30, today=date(2026, 12, 15))
             self.assertEqual(report["entries_scanned"], 5)
@@ -188,6 +260,8 @@ class RatchetReportTests(unittest.TestCase):
             self.assertEqual(report["pushed_down_count"], 1)
             stale_ids = [item["id"] for item in report["stale_entries"]]
             self.assertEqual(stale_ids, ["EXP-002", "EXP-003", "EXP-004"])
+            reasons = [item["reason"] for item in report["stale_entries"]]
+            self.assertEqual(reasons, ["older than 30d (75d)", "invalid checked date", "missing checked date"])
 
     def test_cli_optional_logs_and_experience_json(self):
         with TemporaryDirectory(prefix="harness-ratchet-cli-") as tmp:
@@ -203,7 +277,7 @@ class RatchetReportTests(unittest.TestCase):
 
             out_default = io.StringIO()
             with patch("sys.stdout", out_default):
-                rc = ratchet_main([str(reviews), "--format", "json"])
+                rc = ratchet_report.main([str(reviews), "--format", "json"])
             self.assertEqual(rc, 0)
             default_data = json.loads(out_default.getvalue())
             self.assertNotIn("log_friction", default_data)
@@ -211,7 +285,7 @@ class RatchetReportTests(unittest.TestCase):
 
             out_full = io.StringIO()
             with patch("sys.stdout", out_full):
-                rc = ratchet_main([
+                rc = ratchet_report.main([
                     str(reviews), "--logs", str(logs), "--experience", str(exp), "--format", "json"
                 ])
             self.assertEqual(rc, 0)

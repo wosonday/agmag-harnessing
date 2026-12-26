@@ -2,22 +2,25 @@
 (docs/CODEX-ENGINEERING.md §8). A fake `codex` on PATH records how it was called."""
 
 import functools
-import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts/wsl_agent.sh"
+from harness_support import REQUIRE_TOOLS, ROOT, import_script
+
+SCRIPT = ROOT / "scripts/wsl_agent.sh"
 NATIVE = sys.platform.startswith("linux")
-REQUIRE_TOOLS = os.environ.get("HARNESS_REQUIRE_TOOLS") == "1"
 MARKER = "Khuyến nghị: xong"
 APP_ERROR = "2026-12-16T12:15:21.050383Z ERROR codex_app_server::bespoke_event_handling: client approval request failed"
 TOOL_ERROR = (r'2026-12-16T12:15:21.052677Z ERROR codex_core::tools::router: error=exec_command failed: '
               r'CreateProcess { message: "Rejected(\"approval request failed\")" }')
 USAGE_LIMIT = "ERROR: You've hit your usage limit. Upgrade to Pro or try again later."
+MODEL_REFUSED = "ERROR: The 'model-x' model is not supported when using Codex with a ChatGPT account."
+TOOL_DENIED = ('jetski: no output produced — a tool required the "command" permission that headless mode cannot '
+               "prompt for, so it was auto-denied.")
 
 FAKE_CODEX = r"""#!/bin/bash
 # Record argv one per line, and where stdin points, then write the final report given by -o.
@@ -29,12 +32,17 @@ while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; *) shift;; esac; don
 printf '%s\n%s\n' "$(printf 'report line %.0s' {1..30})" "${FAKE_REPORT_END-Khuyến nghị: xong}" > "$out"
 exit "${FAKE_EXIT:-0}"
 """
+FAKE_AGY = r"""#!/bin/bash
+[ -n "${FAKE_STDERR:-}" ] && echo "$FAKE_STDERR" >&2
+[ -n "${FAKE_REPORT_END-x}" ] && printf '%s\n%s\n' "$(printf 'report line %.0s' {1..30})" "Khuyến nghị: xong"
+exit "${FAKE_EXIT:-0}"
+"""
 
 
-def wsl(*args: str, timeout: int = 120) -> subprocess.CompletedProcess:
+def wsl(*args: str, timeout: int = 120, cwd: Path | None = None) -> subprocess.CompletedProcess:
     prefix = [] if NATIVE else ["wsl", "-d", "Ubuntu-D", "--exec"]
     return subprocess.run([*prefix, *args], capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=timeout)
+                          encoding="utf-8", errors="replace", timeout=timeout, cwd=cwd)
 
 
 def lin(path: Path) -> str:
@@ -67,7 +75,7 @@ class CodexImplCase(unittest.TestCase):
             raise unittest.SkipTest("needs Linux or WSL Ubuntu-D")
 
     def setUp(self):
-        self.tmp = TemporaryDirectory()
+        self.tmp = TemporaryDirectory(ignore_cleanup_errors=True)  # WSL may close it late
         root = Path(self.tmp.name)
         self.work, self.extra, self.bin = root / "work", root / "specs", root / "bin"
         for d in (self.work, self.extra, self.bin):
@@ -77,17 +85,18 @@ class CodexImplCase(unittest.TestCase):
         self.report = root / "out" / "report.md"
         self.argv_log = root / "argv.txt"
         (self.bin / "codex").write_bytes(FAKE_CODEX.encode())
+        (self.bin / "agy").write_bytes(FAKE_AGY.encode())
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_impl(self, *args: str, **env: str) -> subprocess.CompletedProcess:
+    def run_impl(self, *args: str, cwd: Path | None = None, **env: str) -> subprocess.CompletedProcess:
         extra_env = [f"{k}={v}" for k, v in env.items()]
         # WSL_AGENT_CODEX points at the fake: the script puts ~/.local/bin (the real codex) first on PATH.
         fake = f"{lin(self.bin)}/codex"
         cmd = f'chmod +x "{fake}" && exec bash "$0" "$@"'
         return wsl("env", f"FAKE_LOG={lin(self.argv_log)}", f"WSL_AGENT_CODEX={fake}", "AGM_TASK=", *extra_env,
-                   "bash", "-c", cmd, lin(SCRIPT), "codex-impl", *args)
+                   "bash", "-c", cmd, lin(SCRIPT), "codex-impl", *args, cwd=cwd)
 
     def argv(self) -> list[str]:
         return self.argv_log.read_text(encoding="utf-8").splitlines()
@@ -201,6 +210,11 @@ class CodexImplTests(CodexImplCase):
         done = self.run_impl(str(self.work), str(self.brief), str(self.report), FAKE_REPORT_END="")
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
 
+    def test_impl_names_a_refused_model(self):
+        done = self.run_impl(str(self.work), str(self.brief), str(self.report), FAKE_EXIT="1", FAKE_STDERR=MODEL_REFUSED)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("model refused", done.stdout)
+
     def test_impl_reports_codex_exit_code(self):
         done = self.run_impl(str(self.work), str(self.brief), str(self.report), FAKE_EXIT="7")
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
@@ -208,10 +222,10 @@ class CodexImplTests(CodexImplCase):
 
 
 class CodexImplFrictionTests(CodexImplCase):
-    """A failed codex-impl run appends one `friction:` line so templates/ratchet_report.py --logs can count
-    recurring Codex runtime failures (Downward Ratchet). Destination, first match wins: WSL_AGENT_TASK_LOG,
-    an existing <workdir>/.agents/log/<AGM_TASK>.md folder, else <report dir>/friction.log. Never creates
-    folders in the workdir (it may be a public repository)."""
+    """A failed run appends one `friction:` line so templates/ratchet_report.py --logs can count recurring runtime
+    failures (Downward Ratchet). Destination, first match wins: WSL_AGENT_TASK_LOG; the log of the task (AGM_TASK, or
+    `task_id:` of the brief) in <workdir>/.agents/log, or in ../log beside a brief of .agents/tasks; else
+    <report dir>/friction.log. Never creates folders in the workdir (it may be a public repository)."""
 
     LINE_RE = r"^- friction: {slug} exit={exit} model={model} brief=brief\.md ts=\d{{4}}-\d\d-\d\dT\d\d:\d\d:\d\dZ$"
 
@@ -236,6 +250,7 @@ class CodexImplFrictionTests(CodexImplCase):
             "codex-approval-rejected": ("0", {"FAKE_STDERR": APP_ERROR}),
             "codex-timeout": ("124", {"FAKE_EXIT": "124"}),
             "codex-usage-limit": ("1", {"FAKE_EXIT": "1", "FAKE_STDERR": USAGE_LIMIT}),
+            "codex-model-refused": ("1", {"FAKE_EXIT": "1", "FAKE_STDERR": MODEL_REFUSED}),
             "codex-exit-nonzero": ("7", {"FAKE_EXIT": "7"}),
             "codex-no-verdict": ("0", {"FAKE_REPORT_END": ""}),
         }
@@ -337,15 +352,153 @@ class CodexImplFrictionTests(CodexImplCase):
         # The workdir gains no folder: it may be a public repository.
         self.assertFalse((self.work / ".agents").exists())
 
+    def test_the_task_id_of_the_brief_names_the_log(self):
+        self.brief.write_bytes(b"\xef\xbb\xbftask_id: t-9\r\nowner: worker\r\n")  # as PowerShell 5 writes it
+        done = self.run_task(self.report, task="", FAKE_EXIT="7")
+        log = self.task_log.with_name("t-9.md")
+        self.assertEqual(len(self.frictions(log)), 1, done.stdout + done.stderr)
+        self.assertIn(f"recorded codex-exit-nonzero in {lin(self.work)}/.agents/log/t-9.md", done.stdout)
+
+    def test_the_log_beside_the_brief_is_used_when_the_workdir_has_none(self):
+        shutil.rmtree(self.work / ".agents")
+        project = Path(self.tmp.name) / "project" / ".agents"
+        for name in ("tasks", "log"):
+            (project / name).mkdir(parents=True)
+        self.brief = project / "tasks" / "t-9.md"
+        for idx, text in enumerate(("task_id: t-9\n", "# A brief without the field has the name of its task\n"), 1):
+            self.brief.write_text(text, encoding="utf-8")
+            self.run_task(self.report.with_name(f"report-{idx}.md"), task="", FAKE_EXIT="7")
+            self.assertEqual(len(self.frictions(project / "log" / "t-9.md")), idx, text)
+        self.assertFalse((self.work / ".agents").exists())
+
+    def test_relative_paths_count_from_where_the_script_was_started(self):
+        """Codex runs in the workdir, so a relative name of the brief would mean another file there, or none."""
+        project = Path(self.tmp.name) / "project"
+        for name in (".agents/tasks", ".agents/log", "wt"):
+            (project / name).mkdir(parents=True)
+        (project / ".agents/tasks/t-9.md").write_text("# A brief\n", encoding="utf-8")
+        done = self.run_impl("wt", ".agents/tasks/t-9.md", "out/report.md", cwd=project,
+                             AGM_EXE="/nonexistent/agm.exe", FAKE_EXIT="7")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        argv, here = self.argv(), lin(project)
+        self.assertEqual(argv[argv.index("-C") + 1], f"{here}/wt")
+        self.assertEqual(argv[argv.index("-o") + 1], f"{here}/out/report.md", "Codex may count from its workdir")
+        self.assertIn(f"Read {here}/.agents/tasks/t-9.md and", " ".join(argv))
+        self.assertTrue((project / "out/report.md").is_file())
+        self.assertEqual(len(self.frictions(project / ".agents/log/t-9.md")), 1, done.stdout)
+
+    def test_an_empty_shell_variable_is_not_the_folder_where_the_caller_stands(self):
+        """Codex may write in the workdir and in each extra folder, so none of them may come from a mistake."""
+        here = self.work.parent
+        (here / "BRIEF.md").write_text("read it\n", encoding="utf-8")
+        work, brief, report = str(self.work), str(self.brief), str(self.report)
+        for args in (("", brief, report), (work, "", report), (work, brief, ""), (work, brief, report, "", "")):
+            with self.subTest(args=[Path(arg).name for arg in args]):
+                done = self.run_impl(*args, cwd=here)
+                self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+                self.assertIn("empty path", done.stderr)
+        fake = f"{lin(self.bin)}/codex"
+        for mode, *args in (
+            ("codex", "", "out.md", "model-x"), ("codex", ".", "", "model-x"),
+            ("agy", "", "out.md", "model-x"), ("agy", ".", "", "model-x"),
+            ("pair", "", ".", "out", "model-x"), ("pair", ".", "", "out", "model-x"), ("pair", ".", ".", "", "model-x"),
+        ):
+            with self.subTest(mode=mode, args=args):
+                done = wsl("env", f"FAKE_LOG={lin(self.argv_log)}", f"WSL_AGENT_CODEX={fake}", f"WSL_AGENT_AGY={fake}",
+                           "bash", lin(SCRIPT), mode, *args, cwd=here)
+                self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn("empty path", done.stderr)
+                self.assertFalse(self.argv_log.exists(), "nothing was started")
+
+    def test_a_task_id_cannot_leave_the_log_folder(self):
+        self.brief.write_text("task_id: ../../outside\n", encoding="utf-8")
+        self.run_task(self.report, task="", FAKE_EXIT="7")
+        self.assertEqual(len(self.frictions(self.report.parent / "friction.log")), 1)
+        self.assertEqual(list(Path(self.tmp.name).rglob("outside*")), [])
+
     def test_ratchet_report_counts_recorded_friction(self):
-        sys.path.insert(0, str(SCRIPT.parents[1] / "templates"))
-        from ratchet_report import scan_logs
         for idx in range(2):
             self.run_task(Path(self.tmp.name) / f"rr-{idx}" / "report.md", FAKE_STDERR=APP_ERROR)
-        result = scan_logs(self.task_log.parent, threshold=2)
+        result = import_script("ratchet_report").scan_logs(self.task_log.parent, threshold=2)
         self.assertEqual([(f["friction"], f["count"]) for f in result["frictions"]],
                          [("codex-approval-rejected", 2)])
         self.assertEqual(len(result["friction_candidates"]), 1)
+
+
+class ReaderFrictionTests(CodexImplCase):
+    """The read-only modes `codex` and `agy` name the reason of a failed run, and say where they wrote it down."""
+
+    def run_reader(self, mode: str, out: Path, *, brief: str = "", cwd: Path | None = None,
+                   **env: str) -> subprocess.CompletedProcess:
+        (self.extra / "BRIEF.md").write_text("read it\n", encoding="utf-8")
+        folder = lin(self.bin)
+        cmd = f'chmod +x "{folder}/codex" "{folder}/agy" && exec bash "$0" "$@"'
+        fakes = (f"FAKE_LOG={lin(self.argv_log)}", f"WSL_AGENT_CODEX={folder}/codex", f"WSL_AGENT_AGY={folder}/agy")
+        return wsl("env", *fakes, "AGM_TASK=", *(f"{name}={value}" for name, value in env.items()),
+                   "bash", "-c", cmd, lin(SCRIPT), mode, brief or str(self.extra), str(out), "model-x", cwd=cwd)
+
+    def test_each_failed_reading_records_its_reason(self):
+        limit = {"FAKE_EXIT": "1", "FAKE_STDERR": USAGE_LIMIT}
+        refused = {"FAKE_EXIT": "1", "FAKE_STDERR": MODEL_REFUSED}
+        denied = {"FAKE_REPORT_END": "", "FAKE_STDERR": TOOL_DENIED}
+        for mode, slug, env, words in (
+            ("codex", "codex-usage-limit", limit, "usage limit"),
+            ("codex", "codex-model-refused", refused, "model refused"),
+            ("codex", "codex-no-verdict", {"FAKE_REPORT_END": ""}, "unusable verdict"),
+            ("agy", "agy-tool-denied", denied, "a tool was denied"),
+            ("agy", "agy-timeout", {"FAKE_EXIT": "124"}, "timeout"),
+            ("agy", "agy-exit-nonzero", {"FAKE_EXIT": "3"}, "exit=3"),
+        ):
+            with self.subTest(slug=slug):
+                folder = Path(self.tmp.name) / slug
+                done = self.run_reader(mode, folder / "out.md", **env)
+                self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+                self.assertIn(words, done.stdout)
+                self.assertIn(f"recorded {slug} in {lin(folder)}/friction.log", done.stdout)
+                line = (folder / "friction.log").read_text(encoding="utf-8")
+                self.assertRegex(line, rf"^- friction: {slug} exit=\d+ model=model-x brief=specs/BRIEF\.md ts=\S+Z\n$")
+
+    def test_relative_paths_count_from_where_the_script_was_started(self):
+        for mode in ("codex", "agy"):
+            with self.subTest(mode=mode):
+                done = self.run_reader(mode, Path(f"out/{mode}.md"), brief="specs", cwd=self.extra.parent)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn(MARKER, (self.extra.parent / f"out/{mode}.md").read_text(encoding="utf-8"))
+        argv = self.argv()
+        self.assertEqual(argv[argv.index("-o") + 1], f"{lin(self.extra.parent)}/out/codex.md")
+        written = {path.name.lower() for path in self.extra.iterdir()} - {"brief.md"}
+        self.assertEqual(written, set(), "nothing goes into the folder of the brief")
+
+    @unittest.skipIf(NATIVE, "Windows sees the files of WSL under such names")
+    def test_a_wsl_folder_as_windows_names_it(self):
+        for number, server in enumerate(("wsl.localhost", "wsl$")):
+            with self.subTest(server=server):
+                folder = rf"\\{server}\Ubuntu-D" + lin(self.extra.parent).replace("/", "\\")
+                done = self.run_reader("agy", Path(rf"{folder}\out\{number}.md"), brief=rf"{folder}\specs")
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertTrue((self.extra.parent / f"out/{number}.md").is_file())
+
+    def test_a_usable_reading_records_nothing(self):
+        for mode in ("codex", "agy"):
+            with self.subTest(mode=mode):
+                out = Path(self.tmp.name) / f"ok-{mode}" / "out.md"
+                done = self.run_reader(mode, out, FAKE_STDERR=TOOL_DENIED)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertIn(f"{mode}: OK", done.stdout)
+                self.assertFalse((out.parent / "friction.log").exists())
+
+
+class AgmRunTests(CodexImplCase):
+    def test_agm_is_found_on_path_and_its_absence_is_no_error(self):
+        (self.bin / "agm.exe").write_bytes(b"#!/bin/bash\n")
+        folder = lin(self.bin)
+        script = lin(ROOT / "scripts/agm_run.sh")
+        shown = wsl("env", "-u", "AGM_EXE", f"PATH={folder}:/usr/bin:/bin", "bash", "-c",
+                    f'set -eu; chmod +x "{folder}/agm.exe"; source "{script}"; printf %s "$AGM_EXE"')
+        self.assertEqual((shown.returncode, shown.stdout), (0, f"{folder}/agm.exe"), shown.stderr)
+        absent = wsl("env", "-u", "AGM_EXE", "PATH=/usr/bin:/bin", "bash", "-c",
+                     f'set -eu; source "{script}"; AGM_TASK=t-1; agm_start codex m title /tmp; printf "[%s]" "$AGM_EXE"')
+        self.assertEqual((absent.returncode, absent.stdout), (0, "[]"), absent.stderr)
 
 
 if __name__ == "__main__":

@@ -45,10 +45,10 @@ Enforcing **ESLint (`--max-warnings 0`) + `git diff` bypass checks + hard CI gat
 | `redundant-abstraction` | `reuse-first-no-speculative-wrappers` | Reuse existing helpers; no single-use pass-through wrappers, duplicate blocks, or speculative flags/defensive guards outside the approved Task Brief |
 | `function-naming-intent` | `english-verb-first-no-vague-abbreviations` | Start with a clear action verb (`get`, `fetch`, `create`, `update`, `delete`, `calculate`, `validate`, `format`) or boolean prefix (`is`, `has`, `can`, `should`); standard English only; describe purpose, not internals; ban cryptic abbreviations (`calcPrc`, `btnClk`) and vague names (`handleData`, `doWork`, `process1`) |
 | `function-naming-consistency` | `language-case-context-singular-plural` | Follow language case (`camelCase` JS/TS/Java, `snake_case` Python/Ruby/C/C++/Rust, `PascalCase` C#/components); do not repeat class/module names (`User.updateProfile()`); match singular/plural (`getUser` vs `getUsers`); keep one verb family project-wide |
-| `lint-bypass-directives` | `forbidden-in-diff` | No newly added `eslint-disable`, `@ts-ignore`, `@ts-nocheck`, unapproved `# noqa`/`# type: ignore`, `#[allow(...)]`, or Rust `let _ = name;` that only silences an unused binding in feature diffs |
+| `lint-bypass-directives` | `forbidden-in-diff` | No newly added `eslint-disable`, `/* eslint rule: "off" */`, `@ts-ignore`, `@ts-nocheck`, unapproved `# noqa`/`# type: ignore`, a `# ruff:`, `# flake8:`, `# pyright:`, `# mypy:` or `# pylint:` comment that switches a rule off, `#[allow(...)]`, or Rust `let _ = name;` that only silences an unused binding in feature diffs |
 <!-- harness:code-hygiene:end -->
 
-Allowed `try/except` (`try/catch`) boundaries must stay limited to four core layers (marked on Python `try:` lines with `# boundary: io|parse|orchestration|process|ui` and enforced deterministically by `scripts/check_guardrails.py --check-try-boundary`, which emits `GUARD007` and bans `try/except` in `domain/**`):
+Allowed `try/except` (`try/catch`) boundaries must stay limited to four core layers (marked on Python `try:` lines with `# boundary: io|parse|orchestration|process|ui` and enforced deterministically by `scripts/check_guardrails.py --check-try-boundary`, which emits `GUARD007` and bans `try/except` in `domain/**`). `contextlib.suppress` follows the same rule, because it does the same as `try/except/pass`. A `try` with only `finally` hides no error and is allowed everywhere:
 1. **External I/O & untrusted input parsing:** config loaders, JSON/YAML/CSV/file readers, network/DB boundaries.
 2. **Explicit per-item fault isolation at orchestrator boundaries:** e.g., catching per-task/per-variable failures in a pipeline or writer so one failed unit does not abort independent units.
 3. **OS, process, signal, and resource cleanup:** `KeyboardInterrupt`/signal handling, subprocess management, temp-file cleanup (`finally` / context managers preferred), or OS metric probes.
@@ -224,7 +224,7 @@ export default tseslint.config(
 
 ## 4. Blocking Lint Bypasses & Config Tampering on `git diff`
 
-When models hit `max-lines-per-function`, `no-explicit-any`, or strict Python/Rust lints, they may try to insert `eslint-disable`, `@ts-ignore`, `# noqa`, `# type: ignore`, or `#[allow(...)]`, or edit lint/type/CI configs to make checks pass. Both **Audit** and **CI** run [scripts/check_guardrails.py](../scripts/check_guardrails.py) (which fails closed on invalid bases, blocks TS/JS/Python/Rust suppressions including multiline Rust attributes, blocks unauthorized config/workflow/verification-script changes, and protects `.agents/memory/published/` and `.ua/`):
+When models hit `max-lines-per-function`, `no-explicit-any`, or strict Python/Rust lints, they may try to insert `eslint-disable`, `@ts-ignore`, `# noqa`, `# type: ignore`, or `#[allow(...)]`, or edit lint/type/CI configs to make checks pass. Both **Audit** and **CI** run [scripts/check_guardrails.py](../scripts/check_guardrails.py) (which stops with exit `2` when it cannot compare, blocks TS/JS/Python/Rust suppressions, also one more name in an existing `#[allow(...)]` list, blocks each config/workflow/verification-script change that the user has not approved by name, also in a new file, blocks each new or changed symbolic link and submodule in the same way because it cannot read the files behind them, and protects `.agents/memory/published/` and `.ua/`):
 
 ```bash
 #!/usr/bin/env bash
@@ -235,6 +235,41 @@ PY=python3
 command -v python3 >/dev/null 2>&1 || PY=python
 "$PY" scripts/check_guardrails.py --base "$BASE" --head HEAD --range-mode three-dot
 ```
+
+### 4.1. When the Gate Is Red but the Change Is Legitimate
+
+Never loosen the gate. Each legitimate case has a narrow way through:
+
+| The gate says | Legitimate case | What to do |
+|---|---|---|
+| `GUARD002 … Only after the user approves this change: --allow-config-change <part>` | The user approved the config change, the symbolic link or the submodule | Add the flag exactly as the message prints it, once for each approved part, for example `--allow-config-change pyproject.toml:tool.ruff`. Every other change stays blocked. Write the approval and its date in the task log |
+| `GUARD003` | The coordinator publishes memory | `--allow-protected-paths`, only in the coordinator's own run. `release_gate.py` adds it and names the files instead |
+| `GUARD004` on the brief | The coordinator added it on the task branch | Commit the brief on the base branch before the worktree is created. Never list it in `files_allowed` |
+| `GUARD004 … Only if the reviewer wrote it: --allow-review <file>` | The branch holds the review of the last round, as the `agm` workflow wants | Look who committed it: `git log --format="%h %an %s" main.. -- <file>`. Then add the flag as the message prints it. On `main`, after the merge, leave out `--brief` instead |
+| `GUARD004` on every file of a folder | The brief says `folder/*` | List the exact files; `check_brief.py` refuses patterns |
+| `GUARD005` | An integration branch holds commits of several tasks | Use the part their prefixes share, for example `--commit-prefix "slice-"`. Merge commits are not checked |
+| `… is not committed at --base …` (exit `2`) | The brief exists only in the working folder | Commit it on the base branch, or in the [second repository](TWO-REPOSITORIES.md). The copy in the working folder never counts, because the worker can change it |
+| `Nothing to compare` (exit `2`) | The branch is merged already, or nothing is committed yet | After a merge, pass the commit that `main` had before it as `--base`. For uncommitted work, add `--worktree` |
+| `--base 'main' is not a commit of this repository` (exit `2`) | A fresh clone may only have `origin/main` | Check with `git rev-parse --verify <base>` |
+
+**Read the result line, not only the `0`.** It names the two commits and the brief that were used:
+
+```text
+Guardrail check: 0 violations (2 changed files, 169f7fa..9e99f0a; scope: .agents/tasks/feat-1.md at 169f7fa).
+Not checked: 1 uncommitted change. Add --worktree to check the files of the folder as they are.
+```
+
+The second line appears when the folder holds work that is in no commit. `--require-clean` turns that into an error.
+
+**If the user makes the commits**, check the files as they are in the folder:
+
+```sh
+python -B scripts/check_guardrails.py --base main --worktree --brief .agents/tasks/<ID>.md --check-test-try --check-try-boundary
+```
+
+For this the gate stores the files as a loose commit that belongs to no branch; the index, the branch and the files stay as they are. What lies uncommitted in `.agents/reviews/` and `.agents/memory/inbox/` stays out, because the reviewer writes there; the second line then says so. The number of the commit is the second one in the result line; as long as the files stay the same, a later run prints the same number. Give it to the reviewer: `python -B scripts/build_review.py <new folder> --base main --head 9e99f0a`. After the user has committed, `check_review.py --head HEAD` accepts that review, because it compares the content and not the number. Git deletes loose commits after about two weeks, so do not let a review wait that long.
+
+The causes behind these rules are in [HARNESS-ISSUES.md](HARNESS-ISSUES.md#21-check_guardrailspy-bỏ-sót-lỗi).
 
 ---
 
@@ -361,7 +396,7 @@ cargo clippy --all-targets -- -D warnings \
 ```
 
 - **Semantic naming & unused crates:** beyond static linters (`naming-convention`, Ruff `N`, Clippy `module_name_repetitions`), Audit/Reviewer checks naming intent ([Section 2.2](#22-function-naming-conventions-all-languages)); Clippy does not prove absence of unused public exports or dependencies, so pair it with `-D dead_code` / `cargo-machete` where appropriate.
-- `scripts/check_guardrails.py` rejects newly added `#[allow(...)]`, `#![allow(...)]`, `#[expect(...)]`, `cfg_attr(..., allow(...))` (including multiline attributes) and unauthorized edits to `clippy.toml` or `Cargo.toml` `[lints]`.
+- `scripts/check_guardrails.py` rejects newly added `#[allow(...)]`, `#![allow(...)]`, `#[expect(...)]`, both inside `cfg_attr(...)` (including multiline attributes) and unauthorized edits to `clippy.toml` or `Cargo.toml` `[lints]`.
 
 ## 7. Lint the Harness Documents Themselves
 

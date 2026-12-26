@@ -3,9 +3,10 @@
 # behave exactly as before when no task is given.
 #   agm_start <tool> <model> <title> <workdir> [prompt-file]   sets AGM_RUN_ID
 #   agm_finish <exit-code>                                      closes AGM_RUN_ID
-# Env: AGM_TASK (task ID, e.g. feat-1 or learn-<slug>); AGM_EXE (default below); AGM_TIMEOUT (seconds, default 15).
+# Env: AGM_TASK (task ID, e.g. feat-1 or learn-<slug>); AGM_EXE (default: agm.exe on PATH, where WSL adds the Windows
+# folders); AGM_TIMEOUT (seconds, default 15).
 
-AGM_EXE="${AGM_EXE:-/mnt/c/Users/thanh/.cargo/bin/agm.exe}"
+AGM_EXE="${AGM_EXE:-$(command -v agm.exe || true)}"
 AGM_RUN_ID=""
 
 agm_start() {

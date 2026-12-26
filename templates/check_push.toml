@@ -1,0 +1,18 @@
+# Settings of check_push.py. Copy both to .agents/tools/ and keep this file internal: it holds the private words.
+
+# Files and folders at the top of the repository that may be public. Anything else stops the push.
+public_parts = [
+  ".gitattributes", ".gitignore", "AGENTS.md", "CLAUDE.md", "LICENSE", "README.md",
+  "docs", "pyproject.toml", "scripts", "src", "tests", "uv.lock",
+]
+
+# Folders below a public part that are internal all the same.
+internal_parts = ["docs/superpowers"]
+
+# Regular expressions that must not be in anything new: names of customers, places, other projects. The script knows
+# only the addresses in commits and in your global Git settings: write every other private e-mail address here.
+# Upper and lower case are the same. Examples: 'my[\W_]{0,3}customer', '(?-i:\bACME\b)'
+private_words = []
+
+# How the addresses of authors may end. Every other address stops the push.
+public_addresses = ["@users.noreply.github.com"]

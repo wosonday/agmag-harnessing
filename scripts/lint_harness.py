@@ -1,15 +1,16 @@
 """Fail-closed, dependency-free lint for the agent-tutorial document collection."""
 
 import argparse
-from dataclasses import asdict, dataclass
+import io
 import json
 import os
-from pathlib import Path
+import re
 import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
 
 from harness_markdown import Document, Issue, check_links, parse_document
 from harness_routing import SECRET, check_contracts, check_model_ids
-
 
 IGNORED = {
     ".git",
@@ -43,13 +44,45 @@ TEMPLATE_REQUIRED_REFS = (
 )
 
 
+# The folder above the home folders, for Windows, WSL and Git Bash, and for Windows that looks into WSL; in any letter
+# case. The same two lines stand in check_push.py, check_review.py and lint_harness.py.
+DRIVE = r"(?:\b[a-z]:|/mnt/[a-z]|(?<![\w.-])/[a-z])[\\/]+users"
+WSL = r"\bwsl(?:\$|\.localhost)[\\/]+[\w.-]+[\\/]+home"
+ACCOUNT = r"(\w[\w-]*(?:\.\w[\w-]*)*)"  # `me.tran` is one name; the last dot of "C:/Users/me." ends a sentence
+HOME_FOLDER = re.compile(
+    rf"(?:(?i:{DRIVE}|{WSL})|(?<![\w.\\/-])[\\/]+Users)[\\/]+{ACCOUNT}"
+    rf"|(?<![\w.~-])/home/{ACCOUNT}"
+)
+EXAMPLE_NAMES = {"me", "u", "you", "user", "name", "someone"}
+
+
 @dataclass
 class Report:
     documents: int
     issues: list[Issue]
 
 
+def check_home_folders(path: str, text: str) -> list[Issue]:
+    """Find the home folder of a real person. The name is not repeated in the message."""
+    message = "Home folder of a person; use $HOME, ~, a PATH lookup, or an example name such as C:/Users/me."
+    return [
+        Issue(path, number, "SEC002", message)
+        for number, line in enumerate(text.splitlines(), 1)
+        if any((windows or linux).lower() not in EXAMPLE_NAMES for windows, linux in HOME_FOLDER.findall(line))
+    ]
+
+
+def read_text(path: Path) -> str | None:
+    """Return the text of a file, or None when it is not UTF-8 text."""
+    content = path.read_bytes()
+    try:  # boundary: parse
+        return None if b"\0" in content else content.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
 def load_documents(root: Path) -> tuple[dict[str, Document], list[Issue]]:
+    """Parse every Markdown file. The other text files are only searched for home folders."""
     documents: dict[str, Document] = {}
     issues: list[Issue] = []
 
@@ -67,18 +100,22 @@ def load_documents(root: Path) -> tuple[dict[str, Document], list[Issue]]:
         )
         for filename in sorted(files):
             path = Path(directory) / filename
-            if path.suffix.lower() != ".md":
-                continue
             relative = path.relative_to(root).as_posix()
+            is_document = path.suffix.lower() == ".md"
             if path.is_symlink():
-                issues.append(Issue(relative, 1, "IO002", "Symlinked Markdown is not linted."))
+                if is_document:
+                    issues.append(Issue(relative, 1, "IO002", "Symlinked Markdown is not linted."))
                 continue
-            try:
-                text = path.read_text(encoding="utf-8")
+            try:  # boundary: io
+                text = path.read_text(encoding="utf-8") if is_document else read_text(path)
             except (OSError, UnicodeError):
                 issues.append(Issue(relative, 1, "IO003", "Cannot read document as UTF-8."))
                 continue
-            documents[relative] = parse_document(relative, text)
+            if text is None:
+                continue
+            issues += check_home_folders(relative, text)
+            if is_document:
+                documents[relative] = parse_document(relative, text)
     return documents, issues
 
 
@@ -86,7 +123,7 @@ def check_templates(root: Path) -> list[Issue]:
     template = root / "templates" / "AGENTS.md"
     if not template.is_file():
         return [Issue("templates/AGENTS.md", 1, "TPL001", "Starter template templates/AGENTS.md is missing.")]
-    try:
+    try:  # boundary: io
         text = template.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         return [Issue("templates/AGENTS.md", 1, "TPL001", "Cannot read starter template as UTF-8.")]
@@ -118,7 +155,7 @@ def lint(root: Path) -> Report:
         issues.append(Issue(missing, 1, "IO005", "Required harness document missing/unreadable."))
     for doc in documents.values():
         check_model_ids(doc)
-        try:
+        try:  # boundary: io
             check_links(root, doc, documents)
         except (OSError, ValueError):
             doc.error(1, "IO006", "Cannot fully validate local links.")
@@ -149,4 +186,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):  # Windows gives redirected output an encoding without Vietnamese letters
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main())

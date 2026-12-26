@@ -16,7 +16,7 @@ Use Direct Mode when one session at a time edits one checkout and the user appro
 
 ## 3. What Is Kept and What Is Dropped
 
-- **Kept:** `.agents/memory/` (`published/` and `HANDOFF.md`), Ponytail levels by phase, [Skill Routing](SKILL-ROUTING.md) with SNC scoring, [code guardrails](ESLINT-CI-GUARDRAILS.md), [verification layers & enforcement map](VERIFICATION-LAYERS.md), `scripts/check_guardrails.py`, `templates/check_brief.py`, and final verification (deterministic Layers 1–6 checks matter **more** without an independent reviewer).
+- **Kept:** `.agents/memory/` (`published/` and `HANDOFF.md`), Ponytail levels by phase, [Skill Routing](SKILL-ROUTING.md) with SNC scoring, [code guardrails](ESLINT-CI-GUARDRAILS.md), [verification layers & enforcement map](VERIFICATION-LAYERS.md), `scripts/check_guardrails.py`, `templates/check_brief.py`, `templates/release_gate.py` before a push (without a review folder it says so and checks the rest), and final verification (deterministic Layers 1–6 checks matter **more** without an independent reviewer).
 - **Dropped:** `agm`, `hc`, Claude CEO, Codex, OpenCode workers, Copilot Git, `BRANCHES.md`, `.agents/memory/inbox/`.
 - **Consequence:** there is no independent reviewer. For high-risk changes, ask for a review from a different model family before relying on the result.
 

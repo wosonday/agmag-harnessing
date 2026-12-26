@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
-from pathlib import Path
 import re
 import sys
-
+from pathlib import Path
 
 REQUIRED_FIELDS = (
     "task_id",
@@ -77,7 +77,7 @@ def is_valid_skill_ref(ref: str) -> bool:
     low = ref.lower()
     if low.startswith("skill://"):
         return len(ref) > len("skill://") and not any(ch.isspace() for ch in ref)
-    if low.endswith("skill.md") or low.endswith(".md"):
+    if low.endswith(".md"):
         return True
     return ":" in ref and not any(ch.isspace() for ch in ref)
 
@@ -142,8 +142,12 @@ def validate_brief_text(text: str) -> list[str]:
 
     if "verify" in fields and not fields["verify"]:
         errors.append("verify: cannot be empty.")
-    if "files_allowed" in fields and not fields["files_allowed"]:
+    if "files_allowed" in fields and not fields["files_allowed"].strip(", "):
         errors.append("files_allowed: cannot be empty.")
+    files = parse_csv(fields.get("files_allowed", ""))
+    patterns = [item for item in files if "*" in item or item.endswith(("/", "\\"))]
+    if patterns:
+        errors.append(f"files_allowed: name each file; the gate compares whole paths, so {patterns} match nothing.")
     if "goal" in fields and not fields["goal"]:
         errors.append("goal: cannot be empty.")
 
@@ -166,8 +170,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--format", choices=("text", "json"), default="text")
     args = parser.parse_args(argv)
 
-    try:
-        text = args.brief.read_text(encoding="utf-8")
+    try:  # boundary: io
+        text = args.brief.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError) as exc:
         if args.format == "json":
             print(json.dumps({"valid": False, "errors": [str(exc)]}, ensure_ascii=True, indent=2))
@@ -187,4 +191,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):  # Windows gives redirected output an encoding without Vietnamese letters
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main())

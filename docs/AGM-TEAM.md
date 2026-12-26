@@ -20,6 +20,10 @@ Dùng [cấu hình tài khoản và quy trình nâng cấp](AGM-0.4.0-GUIDE.md#1
 ```powershell
 git status -sb
 git rev-parse HEAD
+git worktree list
+git --version
+wsl -d Ubuntu-D --exec git --version   # cả hai phải từ 2.48 mới dùng worktree đường dẫn tương đối
+agm ps
 agm --version
 agm daemon status --json
 agm sys --check --json
@@ -28,6 +32,8 @@ agm quota --account wsl --refresh --json
 agm cost --by account
 opencode models | Select-String 'opencode/deepseek-v4.1-flash-free'
 ```
+
+`agm quota` không cho biết tài khoản có được dùng model đó hay không. Thử mỗi làn bằng một câu hỏi ngắn trước khi giao việc ([danh sách model của từng làn](CODEX-ENGINEERING.md#8-known-codex-exec-errors-on-wsl-ubuntu-d)).
 
 Giao mỗi nhánh một worktree, một ID và một thư mục build. Ghi SHA gốc, `files_allowed`, tiêu chí nghiệm thu, kỹ năng đã kiểm và người duyệt vào brief. Tách `CARGO_TARGET_DIR` cả khi thử patch sai rồi quay lại bản đúng. Dùng thư mục Linux cho build WSL. Không chạy thử nghiệm DB trên `AGM_HOME` đang dùng.
 
@@ -40,7 +46,7 @@ Ví dụ dưới đây giả định từng worktree đã có brief tương ứn
 wsl -d Ubuntu-D --exec bash /mnt/d/.harnessing/agent-tutorial/scripts/wsl_agent.sh codex-impl D:\work\linux-check D:\work\linux-check\.agents\tasks\linux-check.md D:\work\linux-check\.agents\reports\linux-check-impl.md gpt-6.3-astra
 # Nếu dùng agm spawn trên WSL, KHÔNG truyền --sandbox / -s (giữ default_permissions = "secrets" từ codex_profiles.py):
 agm spawn codex --account wsl --task linux-check --cwd D:\work\linux-check -- exec "Read .agents/tasks/linux-check.md. Implement the scoped change and run the Linux tests."
-agm spawn agy --account wsl --task review-check --role reviewer --cwd D:\work\review-check -- --mode plan --print "Read REVIEW-INPUT.md. Check the supplied diff and SHA. Report findings without edits."
+agm spawn agy --account wsl --task review-check --role reviewer --cwd D:\work\review-check -- --mode plan --print "Read BRIEF.md. Check the supplied diff and SHA. Report findings without edits."
 ```
 
 Trong worktree của worker bậc `nhanh` (tệp lá có test), khóa model OpenCode Free bằng ID đầy đủ và dùng agent dự án đã khóa quyền đọc theo `skill_refs:` (hoặc gắn `agm mcp --role worker --skills <csv>`). Với bậc `vừa`/`mạnh`, chạy **Codex WSL** ở trên hoặc **`agy` effort `medium`**:
@@ -55,7 +61,7 @@ agy --model gemini-4-hydrogen-medium --mode accept-edits --sandbox -p="Read .age
 # Bậc vừa / mạnh trên agy-3p (Win hoặc WSL, tận dụng hạn mức Claude riêng của agy):
 agy --model claude-sonnet-5-5-medium --mode accept-edits --sandbox -p="Read .agents/tasks/mid-3p.md. Follow only skill_refs and edit only files_allowed."
 # Hoặc rà độc lập khác họ cho code Gemini / Codex bằng agy-3p@wsl:
-agm spawn agy --account wsl --task review-3p --role reviewer --cwd D:\work\review-3p -- --model claude-sonnet-5-5-high --mode plan --print "Read REVIEW-INPUT.md. Check the supplied diff and SHA. Report findings without edits."
+agm spawn agy --account wsl --task review-3p --role reviewer --cwd D:\work\review-3p -- --model claude-sonnet-5-5-high --mode plan --print "Read BRIEF.md. Check the supplied diff and SHA. Report findings without edits."
 ```
 
 Các tên `worker-fast`, `worker-mid` và `worker-strong` vẫn mô tả bậc việc trong [rubric SNC](SKILL-ROUTING.md): `worker-fast` dùng OpenCode Free (`opencode/deepseek-v4.1-flash-free`) cho tệp lá; `worker-mid` dùng `agy-gemini` (`gemini-4-hydrogen-medium`), **`agy-3p`** (`claude-sonnet-5-5-medium`, trên `win` hoặc `wsl`) hoặc Codex WSL; `worker-strong` dùng **Codex** (`openai/gpt-6.3-astra`), **`agy-gemini`** (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium`) và **`agy-3p`** (`claude-sonnet-5-5-medium` / `claude-opus-5-5-medium`). Kiểm `agm quota --refresh` và `agm quota --account wsl --refresh` để phân tải đồng đều qua `claude`, `agy-argon`, `agy-gemini`, `agy-3p` và `codex` (dưới 30% ưu tiên chuyển lane/pool, dưới 20% giữ cho blocker; san tải không tự chuyển quyền publish CEO); giữ Extra Usage / pay-as-you-go luôn TẮT và không chạy `openai/*` qua OpenCode. Nếu hết quota, giữ diff và báo phần còn lại cho điều phối viên.

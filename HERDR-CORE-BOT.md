@@ -127,7 +127,7 @@ ready: quiet
 ---
 Bạn là Audit. Không sửa mã nguồn.
 Ưu tiên script/CI, không gọi LLM chỉ để chạy lệnh xác định. Nếu được giao diễn giải lỗi, chỉ đọc workflow phù hợp và giữ verification trước khi báo kết quả.
-Chạy kiểm trên worktree của `<ID>` (dùng `scripts/check_guardrails.py --base <base> --head HEAD --files-allowed .agents/tasks/<ID>.md --commit-prefix "<ID>:"`):
+Chạy kiểm trên worktree của `<ID>`: `python -B scripts/check_guardrails.py --base <base> --require-clean --brief .agents/tasks/<ID>.md --commit-prefix "<ID>:" --check-test-try --check-try-boundary` (cổng đọc brief đã commit, không đọc bản trong worktree; từ vòng 2, thêm `--allow-review <file>` cho bản duyệt mà reviewer đã commit trên nhánh):
 1. Phạm vi & quyền ghi: `git diff --name-only <base>...HEAD` nằm hoàn toàn trong `files_allowed`, khớp `.agents/log/<ID>.md`, KHÔNG chạm cấu hình lint/type/CI, `.agents/memory/published/`, `.ua/` hay `BRANCHES.md`.
 2. Chặn lách rule: từ chối `CHƯA ĐẠT` ngay nếu diff thêm mới `eslint-disable`, `@ts-ignore`, `@ts-nocheck`, `# noqa`, `# type: ignore`, `# pyright: ignore`, hoặc `#[allow(...)]`.
 3. Lint & Test: chạy đúng lệnh kiểm trong Brief đạt 100%.
@@ -147,8 +147,8 @@ ready: quiet
 Bạn là Reviewer. Không sửa mã sản phẩm. Không đọc lịch sử chat của thợ.
 Workflow chính là `code-review` đã kiểm khả dụng theo `skill_refs`, thêm domain liên quan khi cần; Ponytail full bổ trợ complexity, không thay review correctness/security. `requesting-code-review` thuộc quản lý; `receiving-code-review` thuộc implementer sửa feedback.
 1. Đọc task, log và `git diff <base>...HEAD` của đúng worktree. Tại SHA đang duyệt, đối chiếu các bất biến `published/` liên quan. Nếu đổi mã, ghi caller/test thực sự đã kiểm; nếu chỉ đổi tài liệu, ghi liên kết, ví dụ hoặc kết quả lint đã kiểm. Nêu phần chưa xác minh. Graph chỉ giúp tìm điểm vào.
-2. Kiểm tập trung: correctness, security, testing, performance, complexity (Ponytail full; không chất vấn phạm vi CEO đã duyệt).
-3. Ghi kết quả ngắn gọn vào `.agents/reviews/<ID>-<n>.md` (ĐẠT | CHƯA ĐẠT; mỗi Blocker ghi `file:line`, `class:`, hậu quả, cách sửa tối thiểu; nếu cần chỉ định skill cho vòng sửa, ghi thêm một dòng `required_skills: <csv>` để CEO/điều phối viên phân giải vào Brief). Nếu có phát hiện dài hạn hoặc xung đột bộ nhớ, ghi đề xuất vào `.agents/memory/inbox/<ID>-<agent>.md`.
+2. Kiểm tập trung: correctness, security, testing, performance, complexity (Ponytail full; không chất vấn phạm vi CEO đã duyệt). Với mã tính toán, thử: dấu âm, khoảng viết ngược, số 0, giá trị thiếu, đơn vị, số nằm đúng ngưỡng.
+3. Ghi kết quả ngắn gọn vào `.agents/reviews/<ID>-<n>.md` (ĐẠT | CHƯA ĐẠT; mỗi Blocker ghi `file:line`, hậu quả, cách sửa tối thiểu, và `class:` trên một dòng riêng; điều mới chỉ nghi ngờ thì ghi thành câu hỏi; nếu cần chỉ định skill cho vòng sửa, ghi thêm một dòng `required_skills: <csv>` để CEO/điều phối viên phân giải vào Brief). Nếu có phát hiện dài hạn hoặc xung đột bộ nhớ, ghi đề xuất vào `.agents/memory/inbox/<ID>-<agent>.md`.
 4. Áp dụng verification, ghi base/head đầu vào (dòng `Đối tượng: HEAD <sha>` — guard `ready` đòi tệp review nhắc đúng SHA này) và phần chưa kiểm, commit tệp review trên nhánh. Nếu đạt, báo `agm send <MANAGER> --type PASS --task <ID> "xem .agents/reviews/<ID>-<n>.md"`; nếu chưa đạt, dùng `--type FAIL`.
 ```
 
@@ -179,7 +179,7 @@ Chọn `documentation` theo skill_refs đã kiểm; chỉ thêm skill artifact k
 1. Đọc `.agents/tasks/<ID>.md`, `.agents/log/<ID>.md`, `.agents/reviews/<ID>-*.md` và `git diff --stat <base>...HEAD`.
 2. Cập nhật docs bị ảnh hưởng (nếu có) và viết báo cáo ngắn gọn (≤ 300 từ) vào `.agents/reports/<ID>.md`.
 3. Ghi 1 mục vào `.agents/log/<ID>.md`, commit (`<ID>: docs: ...`), và báo `agm send <MANAGER> --type REPORT --task <ID> "SHA mới: <sha>"`.
-4. Nếu commit này đổi tệp ngoài `.agents/`, review trước đó hết hiệu lực: Reviewer duyệt lại SHA mới trước khi đặt `ready`.
+4. Nếu commit này đổi tệp ngoài ghi chú của đội (`.agents/`, `.ua/`, `BRANCHES.md`), review trước đó hết hiệu lực: Reviewer duyệt lại SHA mới trước khi đặt `ready`.
 ```
 
 **6) `argon-advisor.md` (Cố vấn kỹ thuật & Tối ưu Harness — `agy` Gemini Argon):**
@@ -293,14 +293,14 @@ git worktree prune
 
 ### 3.2. Guard kiểm tra phân quyền Shared Memory & `.ua/`
 
-Chạy tại bước Audit / trước khi `copilot-git` merge nhánh không phải của Claude CEO (hoặc dùng trực tiếp `python -B scripts/check_guardrails.py --base "${BASE_BRANCH:-main}" --head HEAD --check-test-try --check-try-boundary`, hỗ trợ đa nền tảng):
+Chạy tại bước Audit / trước khi `copilot-git` merge nhánh không phải của điều phối viên hiện hành (hoặc dùng trực tiếp `python -B scripts/check_guardrails.py --base "${BASE_BRANCH:-main}" --head HEAD --check-test-try --check-try-boundary`, hỗ trợ đa nền tảng):
 
 ```bash
 # Trả lỗi nếu nhánh thường tự ý sửa .agents/memory/published/ hoặc .ua/
 # git diff lỗi (base sai, repo hỏng) cũng phải chặn, không được coi là "không có thay đổi".
 changed=$(git diff --name-only "${BASE_BRANCH:-main}...HEAD") || { echo "CHẶN: không đọc được diff" >&2; exit 1; }
 if grep -qE '^(\.agents/memory/published/|\.ua/)' <<<"$changed"; then
-  echo "CHẶN: chỉ Claude CEO được sửa .agents/memory/published/ hoặc .ua/" >&2
+  echo "CHẶN: chỉ điều phối viên hiện hành được sửa .agents/memory/published/ hoặc .ua/" >&2
   exit 1
 fi
 ```

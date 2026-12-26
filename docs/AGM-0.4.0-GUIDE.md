@@ -111,7 +111,7 @@ agm branch set <lane>/<slug> status=ready head=$HEAD_SHA "verify=..." \
 
 ### 4.3. Lượt chạy headless (`agm run`) & Báo cáo Ratchet
 - `agm run start|finish|ls|show|prompt|cancel|check`: quản lý lượt chạy headless (khi có `AGM_RUN_ID`, `agm send parent` ghi tin không gõ vào terminal đang bận; `ls`/`show` tự xuất JSON khi pipe). Dùng `--retake-of <id> --note "…"` để chạy tiếp.
-- `agm ratchet report [DIR] [--threshold 2] [--json]`: bản Rust thuần (không cần DB/Python) tổng hợp Blocker `class:` trong `.agents/reviews/` cho vòng lặp Downward Ratchet ([VERIFICATION-LAYERS.md §3](VERIFICATION-LAYERS.md#3-downward-ratchet-gardener-loop--memory-format)).
+- `agm ratchet report [DIR] [--threshold 2] [--json]`: bản Rust thuần (không cần DB/Python) tổng hợp Blocker `class:` trong `.agents/reviews/` cho vòng lặp Downward Ratchet ([VERIFICATION-LAYERS.md §3](VERIFICATION-LAYERS.md#3-downward-ratchet-gardener-loop--memory-format)). Chỉ đọc thẻ ở đầu dòng; `templates/ratchet_report.py` đọc cả thẻ ở giữa dòng.
 
 ---
 

@@ -152,7 +152,11 @@ EXTRA_MODEL_ID = re.compile(
     r"claude-(?:opus|sonnet|fable)-[0-9][a-z0-9-]*|openai/gpt-[0-9][a-z0-9.-]*)\b"
 )
 BARE_FREE_FLASH = re.compile(r"(?<![\w/-])deepseek-v4\.1-flash-free\b", re.I)
-SECRET = re.compile(r"\b(?:nvapi-[A-Za-z0-9_-]{20,}|sk-(?:ant-api|proj-)[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35})")
+# The same keys and logins as in templates/check_push.py, which is copied alone. Greedy, to redact the whole key.
+SECRET = re.compile(
+    r"\b(?:nvapi-[\w-]{20,}|AIza[\w-]{35}|gh[pousr]_\w{30,}|github_pat_\w{30,}|eyJ[\w-]{10,}\.eyJ[\w.-]{10,}"
+    r"|sk-(?:ant|proj|svcacct|admin|or)-[\w-]{20,}|sk-[A-Za-z0-9]{32,})"
+)
 
 
 ARCHIVED_MODEL_PREFIXES = ("archive/", "docs/superpowers/", "docs/reviews/", "CHANGELOG.md")

@@ -119,15 +119,32 @@
 | **Codex WSL / Agy** | **Propose, review, flag conflicts** | `.agents/memory/inbox/<ID>-<agent>.md`, `.agents/reviews/<ID>-*.md`, `.agents/log/<ID>.md` |
 | **Workers** | **Write task logs** | `.agents/log/<ID>.md` |
 
+*Codex trên WSL* chỉ ghi được `.agents/log/`, và chỉ khi thư mục đó có sẵn trong worktree. Phần còn lại của `.agents/` và `.git` là chỉ đọc, nên Codex đưa đề xuất vào cuối báo cáo, còn điều phối viên lưu và commit ([CODEX-ENGINEERING §8](docs/CODEX-ENGINEERING.md#8-known-codex-exec-errors-on-wsl-ubuntu-d)).
+
 *Quy tắc 90/10:* Chỉ tạo tệp `inbox/` cho tri thức dùng lại qua nhiều task hoặc mâu thuẫn với `published/`. Hai môi trường `win` và `wsl` dùng chung `.agents/memory/` ([lane `win`/`wsl`](docs/WINDOWS-AGENT-RUNTIME.md#15-parallel-windows-and-wsl-lanes-win-and-wsl)).
 
 ### 2.3. Chuẩn hóa Bàn giao (Không forward lịch sử hội thoại)
 
 Mọi bàn giao đi qua tệp `.agents/` (≤ 300 từ) + tin nhắn tín hiệu `agm send` (1–3 dòng):
-- **Task Brief (`.agents/tasks/<ID>.md`):** `task_id`, `owner`, `tier`, `snc`, `phase`, `work_type`, `ponytail`, `skills`, `skill_refs`, `skill_reason` (nếu có), `files_allowed`, `refs`, `goal`, `out_of_scope`, `verify`, `Previous blockers` (khi sửa lại). Xem [mẫu Brief](docs/SKILL-ROUTING.md#5-task-brief-and-phase-changes).
-- **Task Log (`.agents/log/<ID>.md`, chỉ thêm):** tóm tắt thay đổi (≤ 5 ý), tệp đổi, `skills_applied:`, lệnh kiểm + PASS/FAIL, phần chưa kiểm, tùy chọn `friction:` / `rework: <n>` (để `templates/ratchet_report.py --logs` tổng hợp), `Long-term finding` (nếu có).
-- **Review Report (`.agents/reviews/<ID>-<n>.md`):** `Đối tượng: HEAD <sha>`, bằng chứng caller/test (hoặc link/lint với docs), `verdict` (`ĐẠT | CHƯA ĐẠT | CONFLICT`), từng Blocker kèm `file:line`, `class:`, hậu quả, cách sửa tối thiểu và tùy chọn `required_skills: <csv>`.
-- **Chặn vòng lặp vô hạn:** Tối đa **2 vòng `CHƯA ĐẠT`** → vẫn lỗi thì **leo thang ngay về điều phối viên / người dùng**.
+- **Task Brief (`.agents/tasks/<ID>.md`):** `task_id`, `owner`, `tier`, `snc`, `phase`, `work_type`, `ponytail`, `skills`, `skill_refs`, `skill_reason` (nếu có), `files_allowed`, `refs`, `goal`, `out_of_scope`, `verify`, `Previous blockers` (khi sửa lại). Xem [mẫu Brief](docs/SKILL-ROUTING.md#5-task-brief-and-phase-changes). Kiểm bằng `check_brief.py`, rồi commit brief lên nhánh gốc **trước khi** tạo worktree.
+- **Task Log (`.agents/log/<ID>.md`, chỉ thêm):** tóm tắt thay đổi (≤ 5 ý), tệp đổi, `skills_applied:`, lệnh kiểm + PASS/FAIL, phần chưa kiểm, tùy chọn `friction:` / `rework: <n>` (để `templates/ratchet_report.py --logs` tổng hợp; `templates/check_notes.py` kiểm hai dòng này), `Long-term finding` (nếu có).
+- **Review Report (`.agents/reviews/<ID>-<n>.md`):** `Đối tượng: HEAD <sha>`, bằng chứng caller/test (hoặc link/lint với docs), `verdict` (chỉ giữ một trong ba: `ĐẠT`, `CHƯA ĐẠT`, `CONFLICT`), từng Blocker kèm `file:line`, hậu quả, cách sửa tối thiểu, `class:` và tùy chọn `evidence: reproduced | traced`, `required_skills: <csv>`. Điều mới chỉ nghi ngờ thì ghi thành câu hỏi, không ghi thành Blocker ([HI-21](docs/HARNESS-ISSUES.md#hi-21-báo-một-lỗi-không-có-thật)). Để `class:` ở dòng riêng, và không có lỗi chặn thì bỏ hẳn mục Blocker, vì `agm` 0.12.0 chỉ đọc đúng kiểu đó. Mẫu đã chạy qua `check_review.py`:
+
+```text
+# add-total-1
+
+Đối tượng: HEAD 1a2b3c4
+verdict: CHƯA ĐẠT
+
+- Blocker: `src/total.py:42` bỏ qua danh sách rỗng, hàm trả về lỗi thay vì 0.
+  class: spec
+  severity: high
+  Sửa tối thiểu: trả về 0 khi danh sách rỗng, thêm test cho ca này.
+
+Đã xem: `src/total.py`, `tests/test_total.py`, nơi gọi trong `src/report.py`.
+```
+
+- **Chặn vòng lặp vô hạn:** Tối đa **2 vòng `CHƯA ĐẠT`** → vẫn lỗi thì **leo thang ngay về điều phối viên / người dùng**. Phát hiện **thứ hai ở cùng một chỗ** thì ngừng vá: viết luật thành lời (kể cả sai số), liệt kê mọi ca, so với đáp án biết trước ([HI-62](docs/HARNESS-ISSUES.md#hi-62-vá-nhiều-lần-ở-cùng-một-chỗ)).
 
 ---
 
@@ -152,18 +169,21 @@ Mọi bàn giao đi qua tệp `.agents/` (≤ 300 từ) + tin nhắn tín hiệu
 - **`agm spawn` thoát mã 3:** terminal đã mở nhưng chưa nhận brief (xem `agm inbox` mục `brief_failed`); không dọn worktree, không spawn lại.
 - **Xoay vòng ngữ cảnh:** xem SSOT tại [docs/CONTEXT-ROTATION.md](docs/CONTEXT-ROTATION.md) (CEO/Codex High chủ động gọi `agm rotate` ở 50%, tối đa 55% để bàn giao; việc nặng chọn 40%; thợ OpenCode dùng `ctx_rotate = 70`; cấm tự kill Claude/Codex).
 - **Kiểm git trước mỗi cổng:** `git status` sạch, `git diff --stat` khớp `files_allowed` + `.agents/log/<ID>.md`, commit bắt đầu bằng `<ID>:`, không chạm trái phép `published/` hoặc `.ua/`.
+- **Xem lại trạng thái đầu mỗi lượt:** `git status -sb`, `git log --oneline -3`, `git worktree list`, `agm ps`. Người dùng có thể đã duyệt việc ở terminal của phiên khác, và bản tóm tắt sau khi nén ngữ cảnh vẫn mô tả trạng thái cũ. Thấy thay đổi lạ thì hỏi phiên kia, không ghi đè.
 
 ---
 
 ## 4. Cổng phát hành (đúng thứ tự)
 
+Kho công khai, hoặc sẽ công khai: dùng [hai kho trong một thư mục](docs/TWO-REPOSITORIES.md). Trang đó ghi những bước dưới đây đổi thế nào; mọi file trong `.agents/` khi ấy không được vào nhánh.
+
 1. **Commit trên worktree** (code + test + `.agents/log/<ID>.md` có `skills_applied:`).
-2. **Audit tất định (Lớp 1–6):** chạy `agm gate run` (hoặc `agm workflow`) + `scripts/check_guardrails.py` (kèm `--check-test-try --check-try-boundary` với Python) + lint (`--max-warnings 0` / `-D warnings`) + typecheck + test 100% + công cụ opt-in nếu áp dụng (**Bombadil** cho UI stateful, **TLA+/TLC** cho thứ tự sự kiện/khóa, **Lean 4** cho chứng minh luật thuần; [docs/VERIFICATION-LAYERS.md §6](docs/VERIFICATION-LAYERS.md#6-verification--rule-formalization-tool-matrix-lint-bombadil-tla-lean-4)).
-3. **Reviewer độc lập (Lớp 7):** đối chiếu diff/task/log tại đúng SHA, gắn `class:` cho mỗi Blocker (kiểm bằng `agm` `require_verdict` hoặc `templates/check_review.py`), tùy chọn ghi `required_skills: <csv>` nếu trả `CHƯA ĐẠT`. Tối đa 2 vòng `CHƯA ĐẠT`.
-4. **Docs & Báo cáo cuối (nếu có thay đổi):** `agy` Hydrogen Low/Medium cập nhật docs + `.agents/reports/<ID>.md` và commit lấy `head` SHA cuối. Nếu đổi tệp ngoài `.agents/`, Reviewer duyệt lại SHA mới.
-5. **Tích hợp trên `main`:** Codex Windows (chế độ mặc định 4 vai trò) hoặc `copilot-git` (chế độ đa lane) merge đúng `head` SHA, chạy lại Audit và dọn worktree/nhánh đã merge.
-6. **Chốt tri thức:** duyệt `.agents/memory/inbox/` → publish vào `.agents/memory/published/` (xóa inbox), cập nhật `HANDOFF.md`.
-7. **Phát hành:** chỉ người dùng phê duyệt `push`/`tag`/`deploy`.
+2. **Audit tất định (Lớp 1–6):** chạy `agm gate run` (hoặc `agm workflow`) + `scripts/check_guardrails.py` ([lệnh đầy đủ](README.md#4-standard-task-loop); `--brief` đọc brief đã commit, không đọc bản trong worktree) + lint (`--max-warnings 0` / `-D warnings`) + typecheck + test 100% + công cụ opt-in nếu áp dụng (**Bombadil** cho UI stateful, **TLA+/TLC** cho thứ tự sự kiện/khóa, **Lean 4** cho chứng minh luật thuần; [docs/VERIFICATION-LAYERS.md §6](docs/VERIFICATION-LAYERS.md#6-verification--rule-formalization-tool-matrix-lint-bombadil-tla-lean-4)). Cổng đỏ mà thay đổi hợp lệ, hoặc việc chưa commit: xem [ESLINT-CI-GUARDRAILS §4.1](docs/ESLINT-CI-GUARDRAILS.md#41-when-the-gate-is-red-but-the-change-is-legitimate).
+3. **Reviewer độc lập (Lớp 7):** dựng thư mục duyệt bằng `templates/build_review.py`; đối chiếu diff/task/log tại đúng SHA, gắn `class:` cho mỗi Blocker (kiểm bằng `agm` `require_verdict` hoặc `templates/check_review.py`), tùy chọn ghi `required_skills: <csv>` nếu trả `CHƯA ĐẠT`. Tối đa 2 vòng `CHƯA ĐẠT`.
+4. **Docs & Báo cáo cuối (nếu có thay đổi):** `agy` Hydrogen Low/Medium cập nhật docs + `.agents/reports/<ID>.md` và commit lấy `head` SHA cuối. Nếu đổi tệp ngoài ghi chú của đội (`.agents/`, `.ua/`, `BRANCHES.md`), Reviewer duyệt lại SHA mới (`check_review.py --head` tự phát hiện điều này).
+5. **Tích hợp trên `main`:** Codex Windows (chế độ mặc định 4 vai trò) hoặc `copilot-git` (chế độ đa lane) merge đúng `head` SHA, chạy lại Audit và dọn worktree/nhánh đã merge. Khi chạy lại, `--base` là SHA của `main` trước lúc gộp (so `main` với chính nó thì cổng dừng vì không có gì để so), và bỏ `--brief` cùng `--commit-prefix`: phạm vi đã kiểm ở bước 2, còn lần gộp có thể mang theo bản duyệt đã commit trên nhánh, thứ không brief nào liệt kê.
+6. **Chốt tri thức:** duyệt `.agents/memory/inbox/` → publish vào `.agents/memory/published/` (xóa inbox), cập nhật `HANDOFF.md`, kiểm bằng `templates/check_notes.py`, rồi commit.
+7. **Phát hành:** chạy `templates/release_gate.py`: mọi cổng trong một lệnh, script này không bao giờ push. Nó nêu tên các file tri thức vừa chốt ở bước 6 để bạn xác nhận là điều phối viên viết. Chỉ người dùng phê duyệt `push`/`tag`/`deploy`. Người dùng chỉ tự push: vẫn commit và gộp như trên, dừng trước `git push`. Người dùng tự commit: ngay từ bước 1 để phần việc ở trạng thái chưa commit; từng bước đổi thế nào thì xem [bảng cuối README, bước 4](README.md#4-standard-task-loop).
 
 *(Chi tiết guard `status: ready`, `require_verdict`, `audit_receipts` và `lane_receipts` của `agm 0.12.0` xem tại [docs/AGM-0.4.0-GUIDE.md §4.4](docs/AGM-0.4.0-GUIDE.md#44-bảo-vệ-status-ready).)*
 

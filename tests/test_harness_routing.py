@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -7,6 +8,8 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from harness_support import FAKE_KEYS, HOMES, NO_HOMES, NO_KEYS, write_paths
 
 from harness_markdown import parse_document
 from harness_routing import (
@@ -94,12 +97,14 @@ class ModelTests(unittest.TestCase):
                 self.assertIn("SEC001", {issue.code for issue in doc.issues})
                 self.assertNotIn(fake, str(doc.issues))
 
-    def test_google_api_key_rejected_and_redacted(self):
-        fake = "AIza" + "X" * 35
-        doc = parse_document("docs/a.md", f"# T\n{fake}\n")
-        check_model_ids(doc)
-        self.assertIn("SEC001", {issue.code for issue in doc.issues})
-        self.assertNotIn(fake, str(doc.issues))
+    def test_each_kind_of_key_is_rejected_and_redacted(self):
+        for name, fake in FAKE_KEYS.items():
+            with self.subTest(name=name):
+                doc = parse_document("docs/a.md", f"# T\n{fake}\n")
+                check_model_ids(doc)
+                self.assertIn("SEC001", {issue.code for issue in doc.issues})
+                self.assertNotIn(fake, str(doc.issues))
+        self.assertEqual(self.codes(NO_KEYS), set())
 
     def test_extra_catalog_valid_and_invalid_ids(self):
         for valid in (
@@ -261,6 +266,27 @@ class IntegrationTests(unittest.TestCase):
         self.assertIn("SEC001", {issue.code for issue in report.issues})
         self.assertNotIn(fake, str(report.issues))
 
+    def test_a_home_folder_of_a_person_is_rejected_in_every_text_file(self):
+        users, home = "/Us" + "ers/", "/ho" + "me/"  # split, because this file is linted too
+        for path, text in (
+            ("scripts/run.sh", f'EXE="/mnt/c{users}anna/.cargo/bin/x.exe"\n'),
+            ("docs/guide.md", "# T\n\nOpen `C:" + users.replace("/", "\\") + "anna\\notes`.\n"),
+            ("templates/a.json", '{"path": "C:' + users.replace("/", "\\\\") + 'anna"}\n'),
+            ("templates/a.toml", f"path = '{home}anna/x'\n"),
+            *(("notes", text) for text in write_paths(HOMES, "anna", "me.anna")),
+        ):
+            with self.subTest(path=path, text=text):
+                self.write(path, text)
+                issues = lint(self.root).issues
+                self.assertEqual([(issue.path, issue.code) for issue in issues], [(path, "SEC002")])
+                self.assertNotIn("anna", str(issues))
+                (self.root / path).unlink()
+        self.write("scripts/run.sh", f'a="$HOME/x" b="C:{users}me/x" c="{home}u/x" d="C:{users}<name>/x" e={home}$USER\n')
+        self.write("docs/guide.md", "# T\n\n" + "".join(write_paths(NO_HOMES, "anna") + write_paths(HOMES, "me", "You")))
+        (self.root / "image.png").write_bytes(b"\0" + f"{home}anna/x".encode())
+        (self.root / "old.txt").write_bytes(b"caf\xe9 in an old encoding\n")
+        self.assertEqual(lint(self.root).issues, [])
+
     def test_verification_contract_drift(self):
         path = self.root / "docs/VERIFICATION-LAYERS.md"
         text = path.read_text(encoding="utf-8").replace("`fail`", "`skip`")
@@ -393,6 +419,16 @@ class IntegrationTests(unittest.TestCase):
         bad = subprocess.run(args, capture_output=True, text=True, check=False)
         self.assertEqual(bad.returncode, 1, bad.stderr)
         self.assertIn("LINK007", {issue["code"] for issue in json.loads(bad.stdout)["issues"]})
+
+    def test_cli_can_name_a_broken_vietnamese_link(self):
+        """Redirected output has another encoding on Windows; there the lint used to stop with a traceback."""
+        self.write("docs/broken.md", "# Broken\n[x](#mục-đã-mất)\n")
+        script = Path(__file__).resolve().parents[1] / "scripts/lint_harness.py"
+        env = {name: value for name, value in os.environ.items() if name not in ("PYTHONIOENCODING", "PYTHONUTF8")}
+        args = [sys.executable, "-B", str(script), "--root", str(self.root)]
+        bad = subprocess.run(args, capture_output=True, env=env, check=False)
+        self.assertIn("mục-đã-mất", bad.stdout.decode("utf-8"), bad.stderr.decode("utf-8", "replace"))
+        self.assertEqual(bad.returncode, 1)
 
     def test_live_docs_forbid_wsl_sandbox_override_and_opencode_go(self):
         repo_root = Path(__file__).resolve().parents[1]

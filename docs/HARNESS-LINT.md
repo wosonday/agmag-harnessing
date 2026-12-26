@@ -28,10 +28,11 @@ For machine-readable output, run `python -B scripts/lint_harness.py --format jso
 | Routing & Ratchet | `POLICY*` | Complete, correct, unique model roles, phase workflows, verification gates, and enforcement-map rules (`RESIDUAL_BUDGET` ratchet `POLICY009`, referenced `script:` existence `POLICY010`). |
 | Templates | `TPL001` | Validates `templates/AGENTS.md` exists, stays `<= 80` lines, and includes canonical tutorial/layers/guardrail/memory references. |
 | Required policy guides | `POLICY006` | A guide named in `scripts/harness_routing.py` is missing or unreadable. The check does not detect prose language. |
-| Secrets | `SEC001` | Selected common NVIDIA/Anthropic/OpenAI/Google AI key patterns; values are not printed in diagnostics |
+| Secrets | `SEC001` | Keys and logins of the tools in this harness: Claude, Codex, OpenAI, OpenRouter, Google AI, NVIDIA, GitHub; the value is not printed |
+| Home folders | `SEC002` | The home folder of a real person (Windows, WSL, Linux) in any text file; the name is not printed. Example names such as `me`, `you` and `user` are allowed |
 | Input | `IO*` | Valid root, required documents, traversable/readable inputs; symlinks are not silently followed outside the tree |
 
-Scans every `.md` under the root except `.git`, `.wt`, `.agents`, `.obsidian`, `.opencode`, `.ua`, `.venv`, `.venv-windows`, `.pytest_cache`, `.ruff_cache`, `outputs`, `dist`, `target`, `node_modules`, `__pycache__`. Opening the tutorial as a vault excludes only Obsidian's settings and plugins; ordinary notes in the scanned tree are still checked. Fenced/inline code examples are not treated as live links/headings. Symlinks outside ignored directories fail without reading their target tree.
+Scans every `.md` under the root, and searches the other text files for home folders (`SEC002`). Left out are `.git`, `.wt`, `.agents`, `.obsidian`, `.opencode`, `.ua`, `.venv`, `.venv-windows`, `.pytest_cache`, `.ruff_cache`, `outputs`, `dist`, `target`, `node_modules`, `__pycache__`. Opening the tutorial as a vault excludes only Obsidian's settings and plugins; ordinary notes in the scanned tree are still checked. Fenced/inline code examples are not treated as live links/headings. Symlinks outside ignored directories fail without reading their target tree.
 
 Obsolete-model checks exclude history under `archive/superpowers/`, `docs/superpowers/`, and `docs/reviews/` so past designs and dated review records can keep retired IDs verbatim; **Markdown, links and secret patterns are still checked**. Current defaults belong only in operational guides.
 
@@ -52,6 +53,15 @@ Obsolete-model checks exclude history under `archive/superpowers/`, `docs/superp
 Tests create independent valid/invalid fixtures covering broken links/anchors, Unicode/parentheses/case-sensitive paths, traversal, broken fences, malformed tables, wrong provider/model/variant, missing/duplicate/unsafe contracts, missing/invalid-UTF-8 files and CLI exit codes.
 
 `tests/test_guardrail_examples.py` extracts the Bash and CI examples from `docs/ESLINT-CI-GUARDRAILS.md` and executes them alongside `scripts/check_guardrails.py` in temporary Git fixtures. Invalid bases, TS/Python/Rust bypasses, nested/manifest config edits, multi-commit push bypasses, and protected-path edits must fail; clean diffs and filenames containing bypass keywords must pass. Setting `HARNESS_REQUIRE_TOOLS=1` fails the Full Gate if Git or Bash is missing rather than silently skipping. `tests/test_wsl_agent_impl.py` likewise needs Linux, or on Windows a WSL `Ubuntu-D` that actually starts (an installed `wsl.exe` with no distribution counts as missing).
+
+| Test file | Proves |
+|---|---|
+| `test_gate_reading.py`, `test_gate_config.py`, `test_gate_scope.py` | What `check_guardrails.py` reads, which settings it protects, and what it compares |
+| `test_reviews.py`, `test_notes.py`, `test_templates.py` | `check_review.py`, `ratchet_report.py`, `check_notes.py`, `check_brief.py` |
+| `test_build_review.py`, `test_release_gate.py`, `test_push.py` | The review folder, the gate before a push, and real pushes to a repository in a temporary folder |
+| `test_own_code.py` | Every Python file of this harness passes its own gate |
+
+These run each script as a program of its own, with the default encoding of the computer. A test must not set `PYTHONIOENCODING` for a script: that once hid that the scripts could not print Vietnamese on Windows.
 
 Run lint and tests. Pretty output or positive tests alone do not prove the checker works; negative cases must actually be rejected.
 

@@ -26,9 +26,9 @@ Depending on project mode, `copilot-git` receives work from:
 **Immediately reject and return `needs-rebase` / `failed` if:**
 1. The main checkout is dirty (`git status --short` has uncommitted files). Only exception: the user explicitly approved leaving named files as they are, the merge task file lists them, and `git merge-tree` shows the merge does not touch them; those files are never staged, restored or stashed.
 2. The branch's `head` SHA does not match the approved SHA from Review/Docs (extra commits added after `ready`).
-3. Audit/Review results (`scripts/check_guardrails.py`, `templates/check_review.py --require-pass --expected-sha <sha>`) or required doc updates are missing.
+3. Audit/Review results (`scripts/check_guardrails.py`, `templates/check_review.py .agents/reviews/<ID>-<n>.md --require-pass --expected-sha <sha>`) or required doc updates are missing.
 4. Any branch in `depends_on` has not been merged into `main`.
-5. A non-CEO feature branch modifies `.agents/memory/published/` or `.ua/` without explicit Claude CEO approval.
+5. A non-CEO feature branch modifies `.agents/memory/published/` or `.ua/` without explicit approval of the active coordinator.
 
 ---
 
@@ -37,8 +37,8 @@ Depending on project mode, `copilot-git` receives work from:
 1. **Mark `merging`** with `agm branch set <lane>/<slug> status=merging --file <abs>/BRANCHES.md` (or `agm_branch_update`; from `agm >= 0.10.2`, `agm` takes an OS file lock `branches.lock` released immediately by the kernel on crash with no 60 s stale reclaim — never `mkdir` locks by hand) so all BOT-CEOs see it is in progress.
 2. **Verify exact SHA and merge sequentially** into `main` at the main checkout.
    - On merge conflicts, business logic conflicts, or >1 migration head: **stop immediately—never edit feature code to force a pass**; set `status: needs-rebase` in `BRANCHES.md` and notify the lane's BOT-CEO via `agm send <lane> --type ERROR --task <ID> "..."`.
-3. **Re-run post-merge Audit/CI gates** on `main` (`scripts/check_guardrails.py`, ESLint `--max-warnings 0`, typecheck, tests, build). If any check fails: log the failure, set `failed` (or `git revert` if already pushed further), and return to the manager/BOT-CEO.
-4. **Optional `.ua/` refresh:** if the repo opts into Understand-Anything and a merge alters module layout, notify Claude CEO to run a batch `/understand` refresh on `main`.
+3. **Re-run post-merge Audit/CI gates** on `main` (`scripts/check_guardrails.py` with the commit before the merge as `--base`, without `--brief` and `--commit-prefix`; ESLint `--max-warnings 0`, typecheck, tests, build). If any check fails: log the failure, set `failed` (or `git revert` if already pushed further), and return to the manager/BOT-CEO.
+4. **Optional `.ua/` refresh:** if the repo opts into Understand-Anything and a merge alters module layout, notify the active coordinator to run a batch `/understand` refresh on `main`.
 5. **Update final status & clean up:**
    - Update `BRANCHES.md` to `merged` (or `deployed` if deployment is enabled and authorized).
    - Remove the worktree and merged branch (`cleanup-wt.sh`) only after verifying the worktree is clean and `agm ps` shows no live session inside that directory.

@@ -81,7 +81,7 @@ Operational limits to respect:
 ## 4. Shared Context, Memory & Ponytail Policy
 
 - **Trace impact:** find the symbol, callers and tests at the reviewed SHA. Use UA as an optional index for unfamiliar flows; a missing edge is not proof of no callers. Never write `.ua/` from a worker worktree.
-- **Shared Memory permissions (`Propose, write task findings`):** Read `.agents/memory/published/` as canonical truth. Write task-level findings to `.agents/log/<ID>.md` and cross-task proposals to `.agents/memory/inbox/<ID>-codex.md`—never edit `.agents/memory/published/` directly. Do not forward raw chat history; use standardized short reports.
+- **Shared Memory permissions (`Propose, write task findings`):** Read `.agents/memory/published/` as canonical truth. Write task-level findings to `.agents/log/<ID>.md` and cross-task proposals to `.agents/memory/inbox/<ID>-codex.md`—never edit `.agents/memory/published/` directly. Do not forward raw chat history; use standardized short reports. On WSL the sandbox opens only `.agents/log/`, and only if that folder exists; the rest of `.agents` and `.git` stay read-only. So Codex writes the log itself, puts the proposals and the commit message at the end of its report, and the coordinator saves and commits them ([§8](#8-known-codex-exec-errors-on-wsl-ubuntu-d)).
 - **Workflow by work type:** feature logic uses `test-driven-development`; unresolved bugs use `systematic-debugging`; fixes from review use `receiving-code-review`. Add an appropriate domain skill, such as `rust-best-practices`, and preserve final `verification-before-completion`. One workflow plus one domain is a default, not a hard count limit.
 - **Review responsibilities:** managers arrange the existing independent review with `requesting-code-review`; reviewers use `code-review` and domain knowledge. Resolve actual installed IDs/paths in `skill_refs`; a plugin available to Codex is not automatically available to OpenCode.
 - **Ponytail (`full` for development/review, `off` / `lite` for design/planning; never `ultra` by default):**
@@ -90,7 +90,7 @@ Operational limits to respect:
 
 ## 5. Worktree & Git Discipline
 
-- When acting as an engineering worker in a worktree: edit only files listed in `.agents/tasks/<ID>.md`, log steps in `.agents/log/<ID>.md`, prefix commits with `<ID>:`, never touch `BRANCHES.md`, `.agents/memory/published/`, or `.ua/`, and never merge/push.
+- When acting as an engineering worker in a worktree: edit only files listed in `.agents/tasks/<ID>.md`, log steps in `.agents/log/<ID>.md`, prefix commits with `<ID>:` (on WSL the commit message goes into the report, see §4), never touch `BRANCHES.md`, `.agents/memory/published/`, or `.ua/`, and never merge/push.
 - When acting as manager (single-lane): do not edit worker code directly; check `agm inbox --json`, escalate worker models after 2 failures, verify `git status` / `git diff --stat`, update `BRANCHES.md` via `agm branch set` (when used), and hand off branch + final SHA to `copilot-git` via `agm send copilot-git --type ASSIGN --task <ID> ...`.
 - Like Claude, interactive Codex sessions are **never auto-killed by `agm`**—only the user (TTY + `y`) can stop them.
 
@@ -107,13 +107,13 @@ Codex can run on both Windows (`win`, personal account) and WSL `Ubuntu-D` (`wsl
 - **Role split by environment (`harness:account-lanes` in [WINDOWS-AGENT-RUNTIME.md](WINDOWS-AGENT-RUNTIME.md#15-parallel-windows-and-wsl-lanes-win-and-wsl)):**
   - **Lane `win`** · Integrate patches, verify Windows/remote SHAs/CI, maintain `BRANCHES.md` (`win`-only), and coordinate single-lane batches when requested by the user or balancing quota.
   - **Lane `wsl`** · Implement scoped changes with [`wsl_agent.sh codex-impl`](../scripts/wsl_agent.sh) (`default_permissions = "secrets"`) and run Linux tests in Ubuntu-D. Use a separate build directory for each worktree.
-- **Same-model fallback and review independence:** If one environment's Codex quota runs low, shift new work to the other environment on `openai/gpt-6.3-astra` before shifting mid/strong tasks to `agy-gemini` (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium`) or `agy-3p` (`claude-sonnet-5-5-medium` / `claude-opus-5-5-medium`). Codex on `win` and Codex on `wsl` are still the **same model family**—switching environments never satisfies a cross-family review requirement.
+- **Same-model fallback and review independence:** If one environment's Codex quota runs low, shift new work to the other environment on `openai/gpt-6.3-astra` (first check that its account offers the model, [§8](#8-known-codex-exec-errors-on-wsl-ubuntu-d)) before shifting mid/strong tasks to `agy-gemini` (`gemini-4-hydrogen-medium` / `gemini-4-neon-medium`) or `agy-3p` (`claude-sonnet-5-5-medium` / `claude-opus-5-5-medium`). Codex on `win` and Codex on `wsl` are still the **same model family**—switching environments never satisfies a cross-family review requirement.
 - **Linux sandbox** · Headless WSL runs use [`codex_profiles.py`](../scripts/codex_profiles.py) (`default_permissions = "secrets"` for writes, `-p review` for read-only)—never pass `-s` or `--sandbox` on WSL because doing so reverts Codex to legacy mode and exposes secrets. Keep skills and paths local to each environment.
 - **Quota tracking** · AGM 0.12.0 reports `codex` on Windows and `codex@wsl` for the configured WSL account. Keep one daemon per database.
 
 ## 8. Known `codex exec` Errors on WSL (`Ubuntu-D`)
 
-Seen on 2026-12-16/17 with `codex-cli 0.177.3` (WSL) and `0.178.0` (Windows). Every `codex exec` run below exited `0`, so read the report: exit `0` does not mean every step happened.
+Seen on 2026-12-16/17 with `codex-cli 0.177.3` (WSL) and `0.178.0` (Windows). Most `codex exec` runs below exited `0`, so read the report: exit `0` does not mean every step happened.
 
 | Symptom in the log | Cause | What to do |
 |---|---|---|
@@ -124,6 +124,9 @@ Seen on 2026-12-16/17 with `codex-cli 0.177.3` (WSL) and `0.178.0` (Windows). Ev
 | Every command fails when started with cwd = `$HOME` | bwrap: `~/.aws` is a symlink to the C: drive inside a writable root | Start Codex with `-C <project>`, never from `$HOME` |
 | Secrets readable despite a permission profile | `-p <profile>` combined with `-s`/`--sandbox`: the legacy sandbox mode wins | Never pass `-s` or `--sandbox` on WSL. Profiles are managed by [`codex_profiles.py`](../scripts/codex_profiles.py) (`status`, `check`) |
 | Windows `pwsh.exe` `CreateProcessAsUserW failed: 5` or `codex --version` arg0 PATH alias warning | WindowsApps `pwsh.exe` launcher fails in restricted token (even when Windows PowerShell is requested) while `cmd.exe` succeeds; arg0 alias warning is non-fatal | Distinguish from DPAPI `CryptUnprotectData failed`; verify real executable & minimal read command in `cmd.exe` before switching lanes, and never treat `--version` alone as tool readiness |
+| `INCOMPLETE` although the code is finished; the refused write is `.agents/log/<ID>.md` (8 of 8 runs on 2026-12-22) | Profile `secrets` extends `:workspace`, which keeps `.git`, `.agents`, `.codex` and `.aws` read-only ([Codex permissions](https://learn.chatgpt.com/docs/permissions.md)), while this harness asks for that log | The profile now opens `.agents/log/` and nothing else there ([HI-59](HARNESS-ISSUES.md#25-quy-tắc-của-harness-trái-với-hộp-cát-của-codex)). Run `codex_profiles.py install` once more on a computer that has the old profile, and create `<worktree>/.agents/log` before each run, because Codex cannot. The brief and `.git` stay read-only, so the coordinator commits |
+| `basedpyright` or `pyright` cannot resolve packages that are installed, with `EPERM` in the log | The checker starts `python` to find the packages and the sandbox refuses; `--pythonpath` does not help | Use the temporary configuration below, which names the environment, so nothing has to be started |
+| `The '<model>' model is not supported when using Codex with a ChatGPT account` | The account of that lane does not offer the model. `agm quota` cannot see this and may show 100% left; on 2026-12-26 one lane refused a model that the other lane accepted | List what each lane offers (commands below), then use the other lane or another model |
 
 Use the `codex-impl` mode of [`wsl_agent.sh`](../scripts/wsl_agent.sh), which closes the WSL traps above: default `secrets` profile only, `< /dev/null`, one `--add-dir` per extra folder, refuses `$HOME` as workdir and pre-existing `-o` files, strips a leading `openai/` prefix automatically, reports `INCOMPLETE` (exit `1`) when the log shows `approval request failed`, and calls `agm_finish` only after final verification:
 
@@ -133,6 +136,39 @@ wsl -d Ubuntu-D --exec bash /mnt/d/.harnessing/agent-tutorial/scripts/wsl_agent.
 
 The final report goes to `<report-file>` and the full transcript to `<report-file>.log`; the report must end with a `Khuyến nghị:` line. Default timeout 5400 s (`WSL_AGENT_TIMEOUT`).
 
-**Friction for the Ratchet:** each failed `codex-impl` run appends one line `- friction: <slug> exit=<n> model=<m> brief=<file> ts=<UTC>` so that `templates/ratchet_report.py --logs` counts recurring Codex failures. Slugs: `codex-timeout` (exit 124), `codex-usage-limit` (quota reached: move the task to another lane or pool, not a code defect), `codex-exit-nonzero`, `codex-approval-rejected`, `codex-no-verdict`. The line goes to `WSL_AGENT_TASK_LOG` if set; else to `<workdir>/.agents/log/$AGM_TASK.md` when `AGM_TASK` is set and that folder already exists; else to `friction.log` next to the report. The script never creates folders in the workdir (it may be a public repository) and never copies raw output into the line. Windows-only failures (`CryptUnprotectData`, `CreateProcessAsUserW`) do not pass through this script: record them by hand as `friction: win-dpapi` / `friction: win-createprocess` in the task log.
+**Type check inside the sandbox** (tested with `basedpyright`). The rules still come from the project's `pyproject.toml`. Always name `include`: without it the checker looks into the temporary folder, finds no file and reports `0 errors` with exit `0`. Plant one type error once to see that it is reported:
+
+```sh
+project=/mnt/d/app; envs=$HOME/.venvs; env=app   # the interpreter is $envs/$env/bin/python
+conf=$(mktemp -d)
+printf '{"extends": "%s/pyproject.toml", "include": ["%s/src"], "venvPath": "%s", "venv": "%s"}' "$project" "$project" "$envs" "$env" > "$conf/pyrightconfig.json"
+"$envs/$env/bin/basedpyright" --project "$conf"
+```
+
+**Models each lane offers** (the list Codex saved at its last start; a one-line prompt is the real proof):
+
+```powershell
+(Get-Content "$HOME\.codex\models_cache.json" -Raw | ConvertFrom-Json).models | Where-Object visibility -eq 'list' | ForEach-Object slug
+wsl -d Ubuntu-D --exec python3 -c "import json,os; d=json.load(open(os.path.expanduser('~/.codex/models_cache.json'))); print(*[m['slug'] for m in d['models'] if m.get('visibility')=='list'])"
+```
+
+**Friction for the Ratchet:** every failed run, in any mode of [`wsl_agent.sh`](../scripts/wsl_agent.sh), appends one line `- friction: <slug> exit=<n> model=<m> brief=<file> ts=<UTC>`, so that `templates/ratchet_report.py --logs` counts recurring failures. The script prints the file it wrote to. The first match wins:
+
+1. `WSL_AGENT_TASK_LOG`, if set.
+2. The log of the task, named by `AGM_TASK`, by `task_id:` in the brief, or by the file name of a brief in `.agents/tasks/`: in `<workdir>/.agents/log/`, or in the `log/` folder beside that brief.
+3. `friction.log` next to the report. The ratchet report never looks there, and the script says so.
+
+| Slug | Meaning |
+|---|---|
+| `codex-timeout`, `agy-timeout` | Out of time: split the task or raise `WSL_AGENT_TIMEOUT` |
+| `codex-usage-limit` | Quota reached: move the task to another lane or pool. Not a defect of the code |
+| `codex-model-refused` | This account does not offer the model |
+| `codex-approval-rejected` | A write outside the workdir, or a command outside the sandbox |
+| `agy-tool-denied` | The brief needs more than the file-read tool, so the answer is empty |
+| `codex-no-verdict`, `agy-no-verdict` | The report is empty, too short, or lacks its last line |
+| `codex-exit-nonzero`, `agy-exit-nonzero` | Any other failure: read `<report>.log` (`codex`) or `<report>.err` (`agy`) |
+
+The script never creates folders in the workdir (it may be a public repository) and never copies raw output into the line. Windows-only failures (`CryptUnprotectData`, `CreateProcessAsUserW`) do not pass through this script: record them by hand as `friction: win-dpapi` / `friction: win-createprocess` in the task log.
+
 Pass the native CLI model slug (`gpt-6.3-astra`, or `openai/gpt-6.3-astra` which `wsl_agent.sh` strips automatically). After the run, read the end of the log (Codex's own report, including any "steps I could not do" list) and the diff, then re-verify on Windows.
 

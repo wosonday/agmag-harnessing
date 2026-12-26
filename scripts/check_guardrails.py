@@ -4,44 +4,81 @@ from __future__ import annotations
 
 import argparse
 import ast
-from dataclasses import asdict, dataclass
+import configparser
+import io
 import json
-from pathlib import Path
+import os
 import re
+import shlex
 import subprocess
 import sys
+import tokenize
 import tomllib
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
+GIT_TIMEOUT = 120  # seconds; only stops a hung command
 
 TS_JS_EXTS = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"}
 PY_EXTS = {".py", ".pyi"}
 RS_EXTS = {".rs"}
 
-TS_JS_BYPASS = re.compile(r"(?:eslint-disable|@ts-ignore|@ts-nocheck)")
-PY_BYPASS = re.compile(r"#\s*(?:noqa|ruff:\s*noqa|type:\s*ignore|pyright:\s*ignore)\b")
-RUST_BYPASS = re.compile(
-    r"#!?\[\s*(?:(?:allow|expect)\s*\(|cfg_attr\s*\([^]]*\ballow\s*\()",
-    re.DOTALL,
+# An inline `/* eslint rule: "off" */` works like eslint-disable.
+TS_JS_BYPASS = re.compile(r"eslint-disable|@ts-ignore|@ts-nocheck|/\*\s*eslint\s[^*]*:\s*\[?\s*[\"']?(?:off|0)\b")
+# Ruff and flake8 read the word noqa in upper case too.
+PY_BYPASS = re.compile(
+    r"#[ \t]*(?:(?:(?:ruff|flake8):[ \t]*)?noqa|ruff:[ \t]*(?:disable|ignore|file-ignore)|type:[ \t]*ignore|"
+    r"pyright:.*?(?:\b(?:ignore|basic|standard)|=[ \t]*(?:false|none|information|warning))|"
+    r"mypy:[ \t]*(?:ignore-errors|disable-error-code)|pylint:[ \t]*(?:disable|skip-file))\b",
+    re.IGNORECASE,
 )
-# `let _ = name;` (also `&name`, `&mut name`, `r#name`) exists only to silence an unused-binding warning; discarding a call's result is fine.
-RUST_UNDERSCORE_BINDING = re.compile(r"^\s*let\s+_\s*=\s*(?:&\s*(?:mut\s+)?)?(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*;")
-
-STATIC_CONFIG_PATTERNS = (
-    re.compile(r"(^|/)(?:eslint\.config\.[^/]+|\.eslintrc[^/]*|\.eslintignore)$"),
-    re.compile(
-        r"(^|/)(?:tsconfig(?:\.[^/]+)?\.json|ruff\.toml|\.ruff\.toml|"
-        r"clippy\.toml|\.clippy\.toml|rustfmt\.toml|\.rustfmt\.toml|"
-        r"pyrightconfig\.json|mypy\.ini|\.mypy\.ini)$"
+RUST_BYPASS = re.compile(r"#!?\[\s*(?:cfg_attr\s*\([^]]*\b)?(?:allow|expect)\s*\([^)]*")
+# `let _ = name;` (also `&name`, `&mut name`, `r#name`) exists only to silence an unused-binding warning;
+# discarding a call's result is fine.
+RUST_UNDERSCORE_BINDING = re.compile(
+    r"^[ \t]*let\s+_\s*=\s*(?:&\s*(?:mut\s+)?)?(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*;", re.MULTILINE
+)
+BYPASSES = (
+    (TS_JS_EXTS, TS_JS_BYPASS, "Added TS/JS lint or type suppression directive."),
+    (PY_EXTS, PY_BYPASS, "Added Python lint or type suppression comment."),
+    (RS_EXTS, RUST_BYPASS, "Added Rust lint suppression attribute (#[allow] or #[expect], also inside cfg_attr)."),
+    (
+        RS_EXTS,
+        RUST_UNDERSCORE_BINDING,
+        "Added `let _ = <name>;` that only silences an unused binding: delete the unused "
+        "variable, or rename it `_name` where it must exist (e.g. a trait parameter).",
     ),
-    re.compile(r"(^|/)\.github/workflows/[^/]+\.ya?ml$"),
-    re.compile(r"(^|/)scripts/check_guardrails\.py$"),
 )
+
+# Files that hold only settings of a check. Many of them count before pyproject.toml, pytest.toml even when it is empty.
+STATIC_CONFIG_NAMES = (
+    r"(?:eslint|jest|vitest|playwright|knip)\.config\.[^/]+|\.eslintrc[^/]*|\.eslintignore|eslint-suppressions\.json",
+    r"tsconfig(?:\.[^/]+)?\.json|\.?knip\.(?:jsonc?|[jt]s)|\.dependency-cruiser\.[^/]+",
+    r"\.?ruff\.toml|\.flake8|\.?pylintrc(?:\.toml)?|\.?mypy\.ini|pyrightconfig\.json|\.basedpyright/baseline\.json",
+    r"\.?pytest\.(?:ini|toml)|tox\.ini|\.coveragerc(?:\.toml)?|\.importlinter|tach\.toml",
+    r"\.?(?:clippy|rustfmt)\.toml|\.cargo/config(?:\.toml)?",
+    r"\.github/workflows/[^/]+\.ya?ml|\.pre-commit-config\.ya?ml",
+    r"(?:scripts|templates)/check_(?:guardrails|review|brief|notes|push)\.py",
+    r"(?:scripts|templates)/(?:ratchet_report|build_review|release_gate)\.py",
+)
+# Windows opens Ruff.toml as ruff.toml, so upper and lower case are the same in every name.
+STATIC_CONFIG_RE = re.compile(rf"(?:^|/)(?:{'|'.join(STATIC_CONFIG_NAMES)})$", re.IGNORECASE)
+# Every other [tool.*] table can weaken a check; an unknown tool is stopped until the user approves it.
+PACKAGING_TOOLS = {"uv", "poetry", "pdm", "hatch", "flit", "setuptools", "setuptools_scm", "maturin", "cibuildwheel"}
+DEPLOYMENT_TOOLS = {"vercel"}
+PACKAGING_SECTIONS = ("metadata", "options", "build", "bdist", "sdist", "egg_info", "install", "develop", "aliases")
 
 PROTECTED_PREFIXES = (".agents/memory/published/", ".ua/")
-TEST_FILE_RE = re.compile(r"(?:^|/)tests?/.*\.py$|(?:^|/)(?:test_.*|.*_test)\.py$")
-DOMAIN_FILE_RE = re.compile(r"(?:^|/)domain/.*\.py$")
+# The reviewer writes here. When the user makes the commits, these notes lie in the same folder as the work.
+REVIEWER_FOLDERS = (".agents/reviews/", ".agents/memory/inbox/")
+TEST_FILE_RE = re.compile(r"(?:^|/)tests?/.*\.py$|(?:^|/)(?:test_.*|.*_test)\.py$", re.IGNORECASE)
+DOMAIN_FILE_RE = re.compile(r"(?:^|/)domain/.*\.py$", re.IGNORECASE)
 TRY_BOUNDARY_RE = re.compile(r"#\s*boundary:\s*(io|parse|orchestration|process|ui)\b")
-HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+HUNK_RE = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+BRIEF_PATH_RE = re.compile(r"^\.agents/tasks/[^/]+\.md$")
+ABSOLUTE_PATH_RE = re.compile(r"^(?:[A-Za-z]:|/)")
 
 VERIFY_SCRIPT_EXACT = {"lint", "typecheck", "check", "test", "verify", "ci"}
 VERIFY_SCRIPT_PREFIXES = ("lint:", "test:", "check:", "verify:", "typecheck:")
@@ -55,164 +92,178 @@ class Finding:
     message: str
 
 
-class GitError(RuntimeError):
-    """Raised when git invocation or revision resolution fails."""
+@dataclass
+class ChangedFile:
+    path: str
+    lines: list[str] = field(default_factory=list)
+    added: set[int] = field(default_factory=set)  # line numbers
 
 
-def run_git(repo: Path, *args: str) -> bytes:
-    """Execute git safely with raw path output and fail-closed error handling."""
-    result = subprocess.run(
-        ["git", "-c", "core.quotepath=false", *args],
+@dataclass(frozen=True)
+class Scope:
+    allowed: frozenset[str]
+    source: str
+
+
+@dataclass(frozen=True)
+class Report:
+    base: str
+    head: str
+    changed_files: int
+    uncommitted: int
+    scope: str | None
+    findings: list[Finding]
+
+
+class GateError(RuntimeError):
+    """The check cannot run, so there is no result to trust."""
+
+
+def call_git(repo: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        ["git", *args],
         cwd=repo,
+        env={**os.environ, **(env or {})},
         capture_output=True,
         check=False,
-        timeout=30,
+        timeout=GIT_TIMEOUT,
     )
+
+
+def run_git(repo: Path, *args: str, env: dict[str, str] | None = None) -> bytes:
+    """Run git and return its output; a failed command stops the whole check."""
+    result = call_git(repo, *args, env=env)
     if result.returncode != 0:
         stderr = result.stderr.decode("utf-8", errors="replace").strip()
-        raise GitError(stderr or f"git {' '.join(args)} exited with {result.returncode}")
+        raise GateError(stderr or f"git {args[0]} exited with {result.returncode}")
     return result.stdout
 
 
-def resolve_commit(repo: Path, rev: str) -> str:
-    """Resolve a revision to a commit SHA, raising GitError if invalid."""
-    out = run_git(repo, "rev-parse", "--verify", f"{rev}^{{commit}}")
-    return out.decode("utf-8", errors="strict").strip()
-
-
-def diff_range(base: str, head: str, range_mode: str) -> str:
-    sep = "..." if range_mode == "three-dot" else ".."
-    return f"{base}{sep}{head}"
-
-
-def parse_name_status(repo: Path, rev_range: str) -> list[tuple[str, str, str | None]]:
-    """Return list of (status, new_or_path, old_path_if_rename_or_copy)."""
-    raw = run_git(repo, "diff", "--no-ext-diff", "--name-status", "-z", rev_range)
-    tokens = [tok.decode("utf-8", errors="surrogateescape") for tok in raw.split(b"\x00") if tok]
-    entries: list[tuple[str, str, str | None]] = []
-    idx = 0
-    while idx < len(tokens):
-        status = tokens[idx]
-        idx += 1
-        code = status[0]
-        if code in {"R", "C"}:
-            if idx + 1 >= len(tokens):
-                raise GitError("Malformed git diff --name-status -z output.")
-            old_path = tokens[idx]
-            new_path = tokens[idx + 1]
-            idx += 2
-            entries.append((status, new_path, old_path))
-        else:
-            if idx >= len(tokens):
-                raise GitError("Malformed git diff --name-status -z output.")
-            path = tokens[idx]
-            idx += 1
-            entries.append((status, path, None))
-    return entries
-
-
-def git_show_text(repo: Path, rev: str, path: str) -> str | None:
-    """Return file UTF-8 text at revision, or None if missing at that revision."""
-    result = subprocess.run(
-        ["git", "-c", "core.quotepath=false", "show", f"{rev}:{path}"],
-        cwd=repo,
-        capture_output=True,
-        check=False,
-        timeout=30,
-    )
+def resolve_commit(repo: Path, flag: str, name: str) -> str:
+    result = call_git(repo, "rev-parse", "--verify", f"{name}^{{commit}}")
     if result.returncode != 0:
-        return None
-    return result.stdout.decode("utf-8", errors="replace")
+        stderr = result.stderr.decode("utf-8", errors="replace").strip()
+        raise GateError(f"{flag} {name!r} is not a commit of this repository: {stderr}")
+    return result.stdout.decode().strip()
 
 
-def check_bypasses(repo: Path, rev_range: str) -> list[Finding]:
-    """Scan added lines in unified=0 diff for language-specific suppressions."""
-    raw = run_git(repo, "diff", "--no-ext-diff", "--no-color", "-U0", rev_range)
-    text = raw.decode("utf-8", errors="replace")
-    findings: list[Finding] = []
-    current_path: str | None = None
-    next_line = 0
-    rust_block: list[tuple[int, str]] = []
-
-    def flush_rust_block() -> None:
-        if not rust_block or current_path is None:
-            return
-        joined = "\n".join(line for _, line in rust_block)
-        start_line = rust_block[0][0]
-        for match in RUST_BYPASS.finditer(joined):
-            offset = joined[: match.start()].count("\n")
-            findings.append(
-                Finding(
-                    current_path,
-                    start_line + offset,
-                    "GUARD001",
-                    "Added Rust lint suppression attribute (#[allow]/#[expect]/cfg_attr allow).",
-                )
+def get_start(repo: Path, args: argparse.Namespace, base: str, head: str) -> str:
+    """Return the commit to compare with: the common commit of base and head, or base itself for a push range."""
+    start = base
+    if args.range_mode == "three-dot":
+        result = call_git(repo, "merge-base", base, head)
+        if result.returncode != 0:
+            raise GateError(
+                f"--base {args.base!r} and the checked commit have no common commit "
+                "(a shallow clone needs its full history)."
             )
-        rust_block.clear()
+        start = result.stdout.decode().strip()
+    if start == head:
+        raise GateError(
+            f"Nothing to compare: {head[:7]} is already part of --base {args.base!r}. After a merge, "
+            "pass the commit that main had before the merge; for uncommitted work, add --worktree."
+        )
+    return start
 
-    for line in text.splitlines():
-        if line.startswith("diff --git "):
-            flush_rust_block()
-            current_path = None
-            next_line = 0
-            continue
-        if line.startswith("+++ "):
-            flush_rust_block()
-            target = line[4:]
-            current_path = target[2:] if target.startswith("b/") else None
-            continue
-        if line.startswith("--- ") or line.startswith("index ") or current_path is None:
-            continue
-        hunk = HUNK_RE.match(line)
-        if hunk:
-            flush_rust_block()
-            next_line = int(hunk.group(1))
-            continue
-        if line.startswith("+"):
-            content = line[1:]
-            ext = Path(current_path).suffix.lower()
-            if ext in TS_JS_EXTS:
-                if TS_JS_BYPASS.search(content):
-                    findings.append(
-                        Finding(
-                            current_path,
-                            next_line,
-                            "GUARD001",
-                            "Added TS/JS lint or type suppression directive.",
-                        )
-                    )
-            elif ext in PY_EXTS:
-                if PY_BYPASS.search(content):
-                    findings.append(
-                        Finding(
-                            current_path,
-                            next_line,
-                            "GUARD001",
-                            "Added Python lint or type suppression comment.",
-                        )
-                    )
-            elif ext in RS_EXTS:
-                rust_block.append((next_line, content))
-                if RUST_UNDERSCORE_BINDING.match(content):
-                    findings.append(
-                        Finding(
-                            current_path,
-                            next_line,
-                            "GUARD001",
-                            "Added `let _ = <name>;` that only silences an unused binding: delete the unused "
-                            "variable, or rename it `_name` where it must exist (e.g. a trait parameter).",
-                        )
-                    )
-            next_line += 1
-        elif line.startswith("\\"):
-            continue
-        else:
-            flush_rust_block()
-            if line.startswith(" "):
-                next_line += 1
 
-    flush_rust_block()
+def commit_worktree(repo: Path) -> str:
+    """Store the files of the folder, without the notes of the reviewer, as a commit that no branch points to."""
+    head_tree = run_git(repo, "rev-parse", "HEAD^{tree}").strip()
+    paths = (":/", *(f":(exclude,top){folder}" for folder in REVIEWER_FOLDERS))
+    with TemporaryDirectory(prefix="guardrails-") as folder:
+        index = {"GIT_INDEX_FILE": str(Path(folder) / "index")}
+        run_git(repo, "read-tree", "HEAD", env=index)
+        run_git(repo, "add", "--all", "--", *paths, env=index)
+        tree = run_git(repo, "write-tree", env=index).strip()
+    if tree == head_tree:
+        return resolve_commit(repo, "--head", "HEAD")
+    identity = ("-c", "user.name=guardrails", "-c", "user.email=guardrails@localhost")
+    date = run_git(repo, "log", "-1", "--no-show-signature", "--format=%aI").decode().strip()
+    dates = {"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}  # the same files then get the same number
+    commit = run_git(repo, *identity, "commit-tree", tree.decode(), "-p", "HEAD", "-m", "uncommitted work", env=dates)
+    return commit.decode().strip()
+
+
+def list_uncommitted(repo: Path, folders: Iterable[str] = ("",)) -> list[str]:
+    """Return the uncommitted paths in these folders, whatever the user's own `git status` settings are."""
+    command = ("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none", "--")
+    paths = (f":(top){folder}" for folder in folders)
+    raw = run_git(repo, "--no-optional-locks", "-c", "core.quotepath=false", *command, *paths)
+    return [line[3:] for line in raw.decode("utf-8", errors="replace").splitlines()]
+
+
+def list_changes(repo: Path, start: str, head: str) -> dict[str, str]:
+    """Return {path: status letter of Git}, with L for a symbolic link or a submodule: their files lie elsewhere.
+
+    A rename counts as one deleted and one added path, so both are checked.
+    """
+    options = ("-r", "-z", "--raw", "--no-renames", "--ignore-submodules=none")
+    raw = run_git(repo, "diff-tree", *options, start, head)
+    fields = raw.decode("utf-8", errors="surrogateescape").split("\0")[:-1]
+    changes: dict[str, str] = {}
+    for entry, path in zip(fields[::2], fields[1::2], strict=True):
+        _, new_mode, _, _, status = entry.split()
+        changes[path] = "L" if new_mode in ("120000", "160000") else status
+    return changes
+
+
+def read_file(repo: Path, commit: str, path: str) -> str:
+    return run_git(repo, "show", f"{commit}:{path}").decode("utf-8-sig", errors="replace")
+
+
+def read_patch_path(header: str) -> str:
+    """Return the file name in a '+++ ' line; git puts a tab after a name with spaces and quotes unusual names."""
+    name = header.removeprefix("+++ ").removesuffix("\t")
+    if name.startswith('"'):
+        name = ast.literal_eval("b" + name).decode("utf-8", errors="surrogateescape")
+    return name.removeprefix("b/")
+
+
+def read_changed_files(repo: Path, start: str, head: str) -> list[ChangedFile]:
+    """Return the changed files in a checked language, each as a whole and with its added lines marked.
+
+    A whole file, because a rule can be switched off by one more name in a list that is there already. The counts in
+    '@@ -a,b +c,d @@' tell content from headers, so a file may hold any text. `diff-tree` ignores the user's diff
+    settings, and `--text` reads files that .gitattributes or a NUL byte mark as binary. Each language is read alone:
+    a file renamed to another language is new, because its old lines may switch off a check only there.
+    """
+    options = ("-r", "-p", "--unified=100000000", "--text", "--find-renames", "--no-ext-diff", "--no-textconv")
+    command = ("-c", "core.quotepath=true", "diff-tree", *options, start, head, "--")
+    languages = (TS_JS_EXTS, PY_EXTS, RS_EXTS)
+    raw = b"".join(run_git(repo, *command, *(f":(top,icase)*{ext}" for ext in language)) for language in languages)
+    files: list[ChangedFile] = []
+    path = ""
+    old = new = 0  # lines of each side that are still to come
+    for line in raw.decode("utf-8", errors="replace").split("\n"):
+        if old or new:
+            if line.startswith("\\"):
+                continue  # "\ No newline at end of file" counts for no side
+            old -= not line.startswith("+")
+            if not line.startswith("-"):
+                new -= 1
+                files[-1].lines.append(line[1:])
+                if line.startswith("+"):
+                    files[-1].added.add(len(files[-1].lines))
+        elif line.startswith("+++ "):
+            path = read_patch_path(line)
+        elif hunk := HUNK_RE.match(line):
+            old, new = (int(number or 1) for number in hunk.groups())
+            files.append(ChangedFile(path))
+    return files
+
+
+def check_bypasses(repo: Path, start: str, head: str) -> list[Finding]:
+    """Find the comments and attributes that switch a check off and hold an added line."""
+    findings: list[Finding] = []
+    for file in read_changed_files(repo, start, head):
+        text = "\n".join(file.lines)
+        for extensions, pattern, message in BYPASSES:
+            if Path(file.path).suffix.lower() in extensions:
+                for match in pattern.finditer(text):
+                    first = text.count("\n", 0, match.start()) + 1
+                    added = file.added.intersection(range(first, first + match[0].count("\n") + 1))
+                    if added:
+                        findings.append(Finding(file.path, min(added), "GUARD001", message))
     return findings
 
 
@@ -220,154 +271,99 @@ def is_verify_script_key(name: str) -> bool:
     return name in VERIFY_SCRIPT_EXACT or name.startswith(VERIFY_SCRIPT_PREFIXES)
 
 
-def check_package_json(repo: Path, base: str, head: str, status: str, path: str, old_path: str | None) -> list[Finding]:
-    if status.startswith("D"):
-        return [Finding(path, 1, "GUARD002", "Deleting package.json is blocked without config approval.")]
-    head_text = git_show_text(repo, head, path)
-    if head_text is None:
-        return [Finding(path, 1, "GUARD002", "Cannot read package.json at head revision.")]
-    try:
-        head_data = json.loads(head_text)
-    except json.JSONDecodeError:
-        return [Finding(path, 1, "GUARD002", "Invalid JSON in package.json.")]
-    if not isinstance(head_data, dict):
-        return [Finding(path, 1, "GUARD002", "package.json root must be a JSON object.")]
-    if status.startswith("A"):
-        return []
-    base_text = git_show_text(repo, base, old_path or path)
-    if base_text is None:
-        return []
-    try:
-        base_data = json.loads(base_text)
-    except json.JSONDecodeError:
-        return [Finding(path, 1, "GUARD002", "Invalid JSON in base package.json.")]
-    base_scripts = base_data.get("scripts") if isinstance(base_data.get("scripts"), dict) else {}
-    head_scripts = head_data.get("scripts") if isinstance(head_data.get("scripts"), dict) else {}
-    keys = {k for k in (*base_scripts.keys(), *head_scripts.keys()) if is_verify_script_key(str(k))}
-    for key in sorted(keys):
-        if base_scripts.get(key) != head_scripts.get(key):
-            return [
-                Finding(
-                    path,
-                    1,
-                    "GUARD002",
-                    f"Modified or removed verification script '{key}' in package.json.",
-                )
-            ]
-    return []
+def get_table(data: object, key: str) -> dict[str, object]:
+    value = data.get(key) if isinstance(data, dict) else None
+    return value if isinstance(value, dict) else {}
 
 
-def check_pyproject_toml(repo: Path, base: str, head: str, status: str, path: str, old_path: str | None) -> list[Finding]:
-    if status.startswith("D"):
-        return [Finding(path, 1, "GUARD002", "Deleting pyproject.toml is blocked without config approval.")]
-    head_text = git_show_text(repo, head, path)
-    if head_text is None:
-        return [Finding(path, 1, "GUARD002", "Cannot read pyproject.toml at head revision.")]
-    try:
-        head_data = tomllib.loads(head_text)
-    except tomllib.TOMLDecodeError:
-        return [Finding(path, 1, "GUARD002", "Invalid TOML in pyproject.toml.")]
-    if status.startswith("A"):
-        return []
-    base_text = git_show_text(repo, base, old_path or path)
-    if base_text is None:
-        return []
-    try:
-        base_data = tomllib.loads(base_text)
-    except tomllib.TOMLDecodeError:
-        return [Finding(path, 1, "GUARD002", "Invalid TOML in base pyproject.toml.")]
-    base_tool = base_data.get("tool") if isinstance(base_data.get("tool"), dict) else {}
-    head_tool = head_data.get("tool") if isinstance(head_data.get("tool"), dict) else {}
-    for section in ("ruff", "mypy", "pyright", "pytest"):
-        if base_tool.get(section) != head_tool.get(section):
-            return [
-                Finding(
-                    path,
-                    1,
-                    "GUARD002",
-                    f"Modified [tool.{section}] in pyproject.toml without config approval.",
-                )
-            ]
-    return []
+def read_package_json(text: str) -> dict[str, object]:
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError("the root is not a JSON object")
+    scripts = {
+        f"scripts.{key}": value for key, value in get_table(data, "scripts").items() if is_verify_script_key(key)
+    }
+    return scripts | {key: data[key] for key in ("eslintConfig", "eslintIgnore", "jest", "knip") if key in data}
 
 
-def check_cargo_toml(repo: Path, base: str, head: str, status: str, path: str, old_path: str | None) -> list[Finding]:
-    if status.startswith("D"):
-        return [Finding(path, 1, "GUARD002", "Deleting Cargo.toml is blocked without config approval.")]
-    head_text = git_show_text(repo, head, path)
-    if head_text is None:
-        return [Finding(path, 1, "GUARD002", "Cannot read Cargo.toml at head revision.")]
-    try:
-        head_data = tomllib.loads(head_text)
-    except tomllib.TOMLDecodeError:
-        return [Finding(path, 1, "GUARD002", "Invalid TOML in Cargo.toml.")]
-    if status.startswith("A"):
-        return []
-    base_text = git_show_text(repo, base, old_path or path)
-    if base_text is None:
-        return []
-    try:
-        base_data = tomllib.loads(base_text)
-    except tomllib.TOMLDecodeError:
-        return [Finding(path, 1, "GUARD002", "Invalid TOML in base Cargo.toml.")]
-    if base_data.get("lints") != head_data.get("lints"):
-        return [Finding(path, 1, "GUARD002", "Modified [lints] in Cargo.toml without config approval.")]
-    base_ws = base_data.get("workspace") if isinstance(base_data.get("workspace"), dict) else {}
-    head_ws = head_data.get("workspace") if isinstance(head_data.get("workspace"), dict) else {}
-    if base_ws.get("lints") != head_ws.get("lints"):
-        return [Finding(path, 1, "GUARD002", "Modified [workspace.lints] in Cargo.toml without config approval.")]
-    return []
+def read_pyproject_toml(text: str) -> dict[str, object]:
+    tools = get_table(tomllib.loads(text), "tool")
+    return {f"tool.{name}": value for name, value in tools.items() if name not in PACKAGING_TOOLS | DEPLOYMENT_TOOLS}
 
 
-def check_configs(
-    repo: Path,
-    base: str,
-    head: str,
-    entries: list[tuple[str, str, str | None]],
-) -> list[Finding]:
-    findings: list[Finding] = []
-    for status, path, old_path in entries:
-        candidates = [path] + ([old_path] if old_path else [])
-        matched_static = False
-        for candidate in candidates:
-            if any(pattern.search(candidate) for pattern in STATIC_CONFIG_PATTERNS):
-                findings.append(
-                    Finding(
-                        candidate,
-                        1,
-                        "GUARD002",
-                        "Unauthorized modification, deletion, or rename of lint/type/CI configuration.",
-                    )
-                )
-                matched_static = True
-                break
-        if matched_static:
+def read_cargo_toml(text: str) -> dict[str, object]:
+    data = tomllib.loads(text)
+    return {"lints": data.get("lints"), "workspace.lints": get_table(data, "workspace").get("lints")}
+
+
+def read_setup_cfg(text: str) -> dict[str, object]:
+    parser = configparser.RawConfigParser()
+    parser.read_string(text)
+    return {name: dict(parser[name]) for name in parser.sections() if not name.startswith(PACKAGING_SECTIONS)}
+
+
+# Files that mix ordinary settings with settings of a check: only the sections these functions return are protected.
+SECTION_READERS: dict[str, Callable[[str], dict[str, object]]] = {
+    "package.json": read_package_json,
+    "pyproject.toml": read_pyproject_toml,
+    "cargo.toml": read_cargo_toml,
+    "setup.cfg": read_setup_cfg,
+}
+
+
+def is_harmless_when_new(section: str, value: object) -> bool:
+    """Tell whether a new file loosens nothing here: a package has scripts of its own, a crate may take shared lints."""
+    return section.startswith("scripts.") or (section == "lints" and value == {"workspace": True})
+
+
+def list_section_changes(repo: Path, start: str, head: str, path: str, status: str) -> Iterator[tuple[str, str]]:
+    """Yield (changed part, what happened) for a file of SECTION_READERS."""
+    name = Path(path).name
+    read_sections = SECTION_READERS[name.lower()]
+    if status == "D":
+        yield path, f"Removed or moved {name}"
+        return
+    try:  # boundary: parse
+        new = read_sections(read_file(repo, head, path))
+        old = {} if status == "A" else read_sections(read_file(repo, start, path))
+    except (ValueError, configparser.Error) as exc:
+        yield path, f"Cannot read {name} ({str(exc).splitlines()[0]})"
+        return
+    for section in sorted(old.keys() | new.keys()):
+        if status == "A" and is_harmless_when_new(section, new[section]):
             continue
-        name = Path(path).name
-        if name == "package.json":
-            findings.extend(check_package_json(repo, base, head, status, path, old_path))
-        elif name == "pyproject.toml":
-            findings.extend(check_pyproject_toml(repo, base, head, status, path, old_path))
-        elif name == "Cargo.toml":
-            findings.extend(check_cargo_toml(repo, base, head, status, path, old_path))
-    return findings
+        if old.get(section) != new.get(section):
+            yield f"{path}:{section}", f"Changed {section} in {name}"
 
 
-def check_protected_paths(entries: list[tuple[str, str, str | None]]) -> list[Finding]:
+def check_configs(repo: Path, start: str, head: str, changes: dict[str, str], approved: set[str]) -> list[Finding]:
+    """Stop each change to a lint, type, test or CI setting that the user has not approved by name.
+
+    A link or a submodule can bring such settings, or code, that nothing here reads.
+    """
     findings: list[Finding] = []
-    for _, path, old_path in entries:
-        for candidate in [path] + ([old_path] if old_path else []):
-            if candidate.startswith(PROTECTED_PREFIXES):
-                findings.append(
-                    Finding(
-                        candidate,
-                        1,
-                        "GUARD003",
-                        "Non-CEO branch cannot modify .agents/memory/published/ or .ua/.",
-                    )
-                )
-                break
+    for path, status in changes.items():
+        if status == "L":
+            parts = [(path, "A symbolic link or a submodule: nothing here reads the files behind it")]
+        elif STATIC_CONFIG_RE.search(path):
+            parts = [(path, "Changed a lint, type, test or CI setting")]
+        elif Path(path).name.lower() in SECTION_READERS:
+            parts = list(list_section_changes(repo, start, head, path, status))
+        else:
+            continue
+        for part, event in parts:
+            if path not in approved and part not in approved:
+                hint = f"Only after the user approves this change: --allow-config-change {shlex.quote(part)}"
+                findings.append(Finding(path, 1, "GUARD002", f"{event}. {hint}"))
     return findings
+
+
+def check_protected_paths(changes: dict[str, str]) -> list[Finding]:
+    message = (
+        "Only the coordinator changes .agents/memory/published/ and .ua/ "
+        "(for the coordinator's own branch: --allow-protected-paths)."
+    )
+    return [Finding(path, 1, "GUARD003", message) for path in changes if path.lower().startswith(PROTECTED_PREFIXES)]
 
 
 def normalize_rel(raw: str) -> str:
@@ -377,192 +373,185 @@ def normalize_rel(raw: str) -> str:
     return value
 
 
-def load_allowed_files(repo: Path, spec: str) -> set[str]:
-    """Parse either a Task Brief markdown file or a comma-separated path list."""
-    candidate = Path(spec)
-    if not candidate.is_absolute():
-        candidate = repo / candidate
-    if candidate.is_file() and candidate.suffix.lower() == ".md":
-        text = candidate.read_text(encoding="utf-8")
-        allowed: set[str] = set()
-        task_id: str | None = None
-        for line in text.splitlines():
-            stripped = line.strip()
-            if stripped.startswith("files_allowed:"):
-                raw_csv = stripped.split(":", 1)[1]
-                for item in raw_csv.split(","):
-                    norm = normalize_rel(item)
-                    if norm:
-                        allowed.add(norm)
-            elif stripped.startswith("task_id:"):
-                val = stripped.split(":", 1)[1].strip()
-                if val:
-                    task_id = val
-        if task_id:
-            allowed.add(f".agents/log/{task_id}.md")
-        return allowed
-    return {normalize_rel(item) for item in spec.split(",") if normalize_rel(item)}
+def read_committed_brief(repo: Path, base: str, path: str) -> tuple[str, str]:
+    """Return the brief and where it was found. A copy in the working folder never counts: the worker can edit it."""
+    result = call_git(repo, "show", f"{base}:{path}")
+    if result.returncode == 0:
+        return result.stdout.decode("utf-8-sig", errors="replace"), f"{path} at {base[:7]}"
+    common = run_git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip()
+    internal = Path(common) / "internal"
+    if internal.is_dir():
+        result = call_git(repo, f"--git-dir={internal}", "show", f"HEAD:{path}")
+        if result.returncode == 0:
+            return result.stdout.decode("utf-8-sig", errors="replace"), f"{path} at HEAD of the internal repository"
+    places = f"--base {base[:7]} or in .git/internal" if internal.is_dir() else f"--base {base[:7]}"
+    raise GateError(
+        f"{path} is not committed at {places}. Commit the brief there before the branch is created; "
+        "a copy in the working folder does not count."
+    )
 
 
-def check_scope(entries: list[tuple[str, str, str | None]], allowed: set[str]) -> list[Finding]:
+def load_scope(repo: Path, base: str, args: argparse.Namespace) -> Scope | None:
+    """Read the allowed paths from the committed task brief, or from a list typed on the command line."""
+    if args.brief is None and args.files_allowed is None:
+        return None
+    items = {normalize_rel(item) for item in (args.brief or args.files_allowed).split(",")} - {""}
+    if any(ABSOLUTE_PATH_RE.match(item) for item in items):
+        raise GateError("Use paths inside the repository, for a brief: --brief .agents/tasks/<ID>.md")
+    if args.brief is None and not (len(items) == 1 and BRIEF_PATH_RE.match(min(items))):
+        return Scope(frozenset(items), "--files-allowed")
+    brief = normalize_rel(args.brief or args.files_allowed)
+    text, source = read_committed_brief(repo, base, brief)
+    files: set[str] = set()
+    for line in text.splitlines():
+        key, _, value = line.strip().partition(":")
+        if key == "files_allowed":
+            files |= {normalize_rel(item) for item in value.split(",")} - {""}
+    if not files:
+        raise GateError(f"{source} names no file in files_allowed.")
+    files = {name for name in files if name.lower() != "none"}  # `none`: the task writes only its log
+    return Scope(frozenset({*files, f".agents/log/{Path(brief).name}"}), source)
+
+
+def check_scope(changes: dict[str, str], scope: Scope, reviews: set[str]) -> list[Finding]:
+    """Stop each path that the brief does not name, except the notes of the reviewer that were named here."""
+    if others := sorted(path for path in reviews if not path.startswith(REVIEWER_FOLDERS)):
+        raise GateError(f"--allow-review is only for {' and '.join(REVIEWER_FOLDERS)}, not for {', '.join(others)}")
     findings: list[Finding] = []
-    for _, path, old_path in entries:
-        for candidate in [path] + ([old_path] if old_path else []):
-            norm = normalize_rel(candidate)
-            if norm not in allowed:
-                findings.append(
-                    Finding(
-                        norm,
-                        1,
-                        "GUARD004",
-                        "Changed path is outside approved files_allowed scope.",
-                    )
-                )
-                break
+    for path in changes.keys() - scope.allowed - reviews:
+        message = f"Changed path is outside files_allowed ({scope.source})."
+        if path.startswith(REVIEWER_FOLDERS):
+            message += f" Only if the reviewer wrote it: --allow-review {shlex.quote(path)}"
+        findings.append(Finding(path, 1, "GUARD004", message))
     return findings
 
 
 def check_commit_prefix(repo: Path, base: str, head: str, prefix: str) -> list[Finding]:
-    raw = run_git(repo, "log", "--format=%H%x00%s", "-z", f"{base}..{head}")
-    tokens = [tok.decode("utf-8", errors="replace") for tok in raw.split(b"\x00") if tok]
+    """Check the subject of each commit of the branch; git writes the subject of a merge commit itself."""
+    raw = run_git(repo, "log", "--no-merges", "--no-show-signature", "--format=%H %s", f"{base}..{head}")
     findings: list[Finding] = []
-    idx = 0
-    while idx + 1 < len(tokens):
-        sha = tokens[idx]
-        subject = tokens[idx + 1]
-        idx += 2
+    for line in raw.decode("utf-8", errors="replace").split("\n")[:-1]:
+        sha, _, subject = line.partition(" ")
         if not subject.startswith(prefix):
-            findings.append(
-                Finding(
-                    ".git",
-                    1,
-                    "GUARD005",
-                    f"Commit {sha[:12]} subject does not start with required prefix '{prefix}'.",
-                )
-            )
+            message = f"Commit {sha[:12]} subject does not start with required prefix '{prefix}'."
+            findings.append(Finding(".git", 1, "GUARD005", message))
     return findings
 
 
-def check_python_test_try(
-    repo: Path,
-    head: str,
-    entries: list[tuple[str, str, str | None]],
-) -> list[Finding]:
+def list_suppress_names(tree: ast.Module) -> set[str]:
+    """Return how this file writes contextlib.suppress, whatever name it was imported under."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {f"{item.asname or item.name}.suppress" for item in node.names if item.name == "contextlib"}
+        elif isinstance(node, ast.ImportFrom) and node.module == "contextlib":
+            names |= {item.asname or "suppress" for item in node.names if item.name in ("suppress", "*")}
+    return names
+
+
+def list_error_traps(tree: ast.Module) -> Iterator[tuple[int, str]]:
+    """Yield (line, kind) of whatever stops an exception. A `try` with only `finally` lets it through."""
+    suppress_names = list_suppress_names(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Try, ast.TryStar)) and node.handlers:
+            yield node.lineno, "try/except"
+        elif suppress_names and isinstance(node, ast.Call) and ast.unparse(node.func) in suppress_names:
+            yield node.lineno, "contextlib.suppress"
+
+
+def read_comments(text: str) -> dict[int, str]:
+    """Return {line number: comment}, so that a mark in a string does not count. A lone carriage return ends a line."""
+    tokens = tokenize.generate_tokens(io.StringIO(text, newline=None).readline)
+    return {token.start[0]: token.string for token in tokens if token.type == tokenize.COMMENT}
+
+
+def get_trap_problem(path: str, comment: str, kind: str) -> str | None:
+    """Return why this statement is not allowed at this place, or None when it is."""
+    if TEST_FILE_RE.search(path):
+        if "# allow-test-try:" in comment:
+            return None
+        return f"{kind} hides errors in a test; use pytest.raises/assertRaises, or add '# allow-test-try: <reason>'."
+    if DOMAIN_FILE_RE.search(path):
+        return (
+            f"{kind} is forbidden in pure domain/** modules; "
+            "handle errors at an io/parse/orchestration/process/ui boundary."
+        )
+    if TRY_BOUNDARY_RE.search(comment):
+        return None
+    return f"{kind} requires '# boundary: io|parse|orchestration|process|ui' on the same line."
+
+
+def check_error_traps(repo: Path, head: str, changes: dict[str, str], args: argparse.Namespace) -> list[Finding]:
+    """Find try/except and contextlib.suppress in changed tests (GUARD006) and other Python files (GUARD007)."""
     findings: list[Finding] = []
-    try_nodes = (ast.Try, ast.TryStar) if hasattr(ast, "TryStar") else (ast.Try,)
-    for status, path, _ in entries:
-        if status.startswith("D") or not TEST_FILE_RE.search(path):
+    for path, status in changes.items():
+        is_test = bool(TEST_FILE_RE.search(path))
+        is_wanted = args.check_test_try if is_test else args.check_try_boundary
+        if status in ("D", "L") or not is_wanted or Path(path).suffix.lower() not in PY_EXTS:
             continue
-        text = git_show_text(repo, head, path)
-        if text is None:
-            continue
-        lines = text.splitlines()
-        try:
+        code = "GUARD006" if is_test else "GUARD007"
+        text = read_file(repo, head, path)
+        try:  # boundary: parse
             tree = ast.parse(text, filename=path)
         except SyntaxError as exc:
-            findings.append(
-                Finding(path, exc.lineno or 1, "GUARD006", "SyntaxError while inspecting Python test file.")
+            message = (
+                f"Python {sys.version_info.major}.{sys.version_info.minor} cannot read this file: {exc.msg}. "
+                "If its syntax is newer, run the gate with the Python of the project."
             )
+            findings.append(Finding(path, exc.lineno or 1, code, message))
             continue
-        for node in ast.walk(tree):
-            if isinstance(node, try_nodes):
-                line_no = getattr(node, "lineno", 1)
-                source_line = lines[line_no - 1] if 0 < line_no <= len(lines) else ""
-                if "# allow-test-try:" in source_line:
-                    continue
-                findings.append(
-                    Finding(
-                        path,
-                        line_no,
-                        "GUARD006",
-                        "try/except is forbidden in Python tests; use pytest.raises/assertRaises or '# allow-test-try:'.",
-                    )
-                )
+        comments = read_comments(text)
+        for number, kind in list_error_traps(tree):
+            problem = get_trap_problem(path, comments.get(number, ""), kind)
+            if problem is not None:
+                findings.append(Finding(path, number, code, problem))
     return findings
 
 
-def check_python_try_boundary(
-    repo: Path,
-    head: str,
-    entries: list[tuple[str, str, str | None]],
-) -> list[Finding]:
-    """Enforce marked try/except boundaries and ban try/except in domain/** modules."""
-    findings: list[Finding] = []
-    try_nodes = (ast.Try, ast.TryStar) if hasattr(ast, "TryStar") else (ast.Try,)
-    for status, path, _ in entries:
-        if status.startswith("D") or Path(path).suffix.lower() not in PY_EXTS or TEST_FILE_RE.search(path):
-            continue
-        text = git_show_text(repo, head, path)
-        if text is None:
-            continue
-        lines = text.splitlines()
-        try:
-            tree = ast.parse(text, filename=path)
-        except SyntaxError as exc:
-            findings.append(
-                Finding(
-                    path,
-                    exc.lineno or 1,
-                    "GUARD007",
-                    "SyntaxError while inspecting Python file for try/except boundaries.",
-                )
-            )
-            continue
-        in_domain = bool(DOMAIN_FILE_RE.search(path))
-        for node in ast.walk(tree):
-            if not isinstance(node, try_nodes) or not node.handlers:
-                continue
-            line_no = getattr(node, "lineno", 1)
-            source_line = lines[line_no - 1] if 0 < line_no <= len(lines) else ""
-            if in_domain:
-                findings.append(
-                    Finding(
-                        path,
-                        line_no,
-                        "GUARD007",
-                        "try/except is forbidden in pure domain/** modules; handle errors at an io/parse/orchestration/process/ui boundary.",
-                    )
-                )
-            elif not TRY_BOUNDARY_RE.search(source_line):
-                findings.append(
-                    Finding(
-                        path,
-                        line_no,
-                        "GUARD007",
-                        "try/except requires '# boundary: io|parse|orchestration|process|ui' on the try line.",
-                    )
-                )
-    return findings
-
-
-def run_checks(args: argparse.Namespace) -> list[Finding]:
+def run_checks(args: argparse.Namespace) -> Report:
     repo = args.repo.resolve()
-    base = resolve_commit(repo, args.base)
-    head = resolve_commit(repo, args.head)
-    rev_range = diff_range(base, head, args.range_mode)
-    entries = parse_name_status(repo, rev_range)
+    base = resolve_commit(repo, "--base", args.base)
+    last_commit = resolve_commit(repo, "--head", args.head or "HEAD")
+    head = commit_worktree(repo) if args.worktree else last_commit
+    uncommitted: list[str] = []
+    if args.worktree:
+        uncommitted = list_uncommitted(repo, REVIEWER_FOLDERS)
+    elif args.require_clean or args.head in (None, "HEAD"):
+        uncommitted = list_uncommitted(repo)
+    if args.require_clean and uncommitted:
+        names = ", ".join(uncommitted[:5]) + (", ..." if len(uncommitted) > 5 else "")
+        raise GateError(f"--require-clean: {format_count(len(uncommitted), 'uncommitted change')}: {names}")
+    start = get_start(repo, args, base, head)
+    changes = list_changes(repo, start, head)
+    scope = load_scope(repo, base, args)
 
-    findings = check_bypasses(repo, rev_range)
-    if not args.allow_config_change:
-        findings.extend(check_configs(repo, base, head, entries))
+    findings = check_bypasses(repo, start, head)
+    findings += check_configs(repo, start, head, changes, {normalize_rel(part) for part in args.allow_config_change})
     if not args.allow_protected_paths:
-        findings.extend(check_protected_paths(entries))
-    if args.files_allowed is not None:
-        allowed = load_allowed_files(repo, args.files_allowed)
-        findings.extend(check_scope(entries, allowed))
+        findings += check_protected_paths(changes)
+    if scope is not None:
+        findings += check_scope(changes, scope, {normalize_rel(path) for path in args.allow_review})
     if args.commit_prefix is not None:
-        findings.extend(check_commit_prefix(repo, base, head, args.commit_prefix))
-    if args.check_test_try:
-        findings.extend(check_python_test_try(repo, head, entries))
-    if args.check_try_boundary:
-        findings.extend(check_python_try_boundary(repo, head, entries))
-    return sorted(set(findings))
+        findings += check_commit_prefix(repo, base, last_commit, args.commit_prefix)
+    findings += check_error_traps(repo, head, changes, args)
+    return Report(start, head, len(changes), len(uncommitted), scope and scope.source, sorted(set(findings)))
+
+
+def read_value(text: str) -> str:
+    """Read a value of the command line. An unset shell variable must not switch a check off."""
+    if not text.strip():
+        raise argparse.ArgumentTypeError("the value is empty; is a shell variable not set?")
+    return text
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", required=True, help="Explicit base commit/ref.")
-    parser.add_argument("--head", default="HEAD", help="Target head commit/ref (default: HEAD).")
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog="Exit code 0: no violation. 1: violations. 2: the check could not run."
+    )
+    parser.add_argument("--base", type=read_value, required=True, help="Commit or branch to compare with.")
+    parser.add_argument("--head", type=read_value, help="Commit or branch to check (default: HEAD).")
+    parser.add_argument("--worktree", action="store_true", help="Check the files of the folder, committed or not.")
+    parser.add_argument("--require-clean", action="store_true", help="Stop when the folder has uncommitted changes.")
     parser.add_argument(
         "--range-mode",
         choices=("three-dot", "two-dot"),
@@ -570,13 +559,30 @@ def build_parser() -> argparse.ArgumentParser:
         help="Use base...head (PR merge-base) or base..head (push range).",
     )
     parser.add_argument("--repo", type=Path, default=Path("."), help="Repository path.")
-    parser.add_argument(
-        "--files-allowed",
-        default=None,
-        help="Comma-separated allowed paths or Task Brief .md file.",
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument(
+        "--brief",
+        type=read_value,
+        help="Task brief, .agents/tasks/<ID>.md, read as committed at --base or in .git/internal.",
     )
-    parser.add_argument("--commit-prefix", default=None, help="Required commit subject prefix.")
-    parser.add_argument("--allow-config-change", action="store_true")
+    scope.add_argument(
+        "--files-allowed", type=read_value, help="Comma-separated allowed paths, for work without a brief."
+    )
+    parser.add_argument("--commit-prefix", type=read_value, help="Required commit subject prefix.")
+    parser.add_argument(
+        "--allow-config-change",
+        action="append",
+        default=[],
+        metavar="PART",
+        help="One change that the user approved, as GUARD002 names it: a path, or path:section. Repeat for more.",
+    )
+    parser.add_argument(
+        "--allow-review",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="A review or proposal on the branch that the reviewer wrote, as GUARD004 names it. Repeat for more.",
+    )
     parser.add_argument("--allow-protected-paths", action="store_true")
     parser.add_argument("--check-test-try", action="store_true")
     parser.add_argument("--check-try-boundary", action="store_true")
@@ -584,27 +590,46 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def format_count(number: int, noun: str) -> str:
+    return f"{number} {noun}{'' if number == 1 else 's'}"
+
+
+def print_report(report: Report, *, is_worktree: bool) -> None:
+    for item in report.findings:
+        print(f"CI GATE ERROR: {item.path}:{item.line}: {item.code} {item.message}", file=sys.stderr)
+    compared = f"{format_count(report.changed_files, 'changed file')}, {report.base[:7]}..{report.head[:7]}"
+    scope = f"; scope: {report.scope}" if report.scope else ""
+    print(f"Guardrail check: {format_count(len(report.findings), 'violation')} ({compared}{scope}).")
+    if report.uncommitted:
+        left_out = format_count(report.uncommitted, "uncommitted change")
+        if is_worktree:
+            print(f"Not checked: {left_out} in {' and '.join(REVIEWER_FOLDERS)}, where the reviewer writes.")
+        else:
+            print(f"Not checked: {left_out}. Add --worktree to check the files of the folder as they are.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    try:
-        findings = run_checks(args)
-    except (GitError, OSError, ValueError) as exc:
+    if args.worktree and (args.head or args.require_clean):
+        parser.error("--worktree already says what to check; leave out --head and --require-clean")
+    try:  # boundary: process
+        report = run_checks(args)
+    except (GateError, OSError, ValueError, subprocess.SubprocessError) as exc:
         if args.format == "json":
             print(json.dumps({"error": str(exc), "findings": []}, ensure_ascii=True, indent=2))
         else:
             print(f"CI GATE ERROR: {exc}", file=sys.stderr)
         return 2
-
     if args.format == "json":
-        print(json.dumps({"findings": [asdict(item) for item in findings]}, ensure_ascii=True, indent=2))
+        print(json.dumps(asdict(report), ensure_ascii=True, indent=2))
     else:
-        for item in findings:
-            print(f"CI GATE ERROR: {item.path}:{item.line}: {item.code} {item.message}", file=sys.stderr)
-        if not findings:
-            print("Guardrail check: 0 violations.")
-    return 1 if findings else 0
+        print_report(report, is_worktree=args.worktree)
+    return 1 if report.findings else 0
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     sys.exit(main())
