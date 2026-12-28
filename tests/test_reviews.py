@@ -208,7 +208,8 @@ class VerdictTests(unittest.TestCase):
                 self.assertEqual(len(errors), 1, errors)
                 self.assertIn("line 4", errors[0])
                 self.assertNotIn(user, errors[0])
-        clean = "".join(write_paths((*NO_HOMES, "/home/NAME"), user)) + "`~/a.md`, `C:\\Users\\<name>\\x`, `$HOME/x`\n"
+        clean = "".join(write_paths((*NO_HOMES, "/home/NAME"), user) + write_paths(HOMES, "..."))
+        clean += "`~/a.md`, `C:\\Users\\<name>\\x`, `$HOME/x`\n"
         self.assertEqual(get_errors(PASS + clean), [])
 
     def test_new_names_for_calculation_errors(self):

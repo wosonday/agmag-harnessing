@@ -69,7 +69,7 @@ PRIVATE_RES = (
     ("a file:/// link", re.compile(r"file:///", re.I)),
     (
         "a home folder path",
-        re.compile(rf"(?i:{DRIVE}|{WSL})[\\/]+\w|(?<![\w.-])(?:/Users/+\w|/home/[\w.-]+/)"),
+        re.compile(rf"(?i:{DRIVE}|{WSL})[\\/]+\w|(?<![\w.-])(?:/Users/+\w|/home/+\w[\w.-]*/)"),
     ),
     ("a session or account ID (UUID)", re.compile(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", re.I)),
 )

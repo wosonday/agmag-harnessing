@@ -51,7 +51,7 @@ WSL = r"\bwsl(?:\$|\.localhost)[\\/]+[\w.-]+[\\/]+home"
 ACCOUNT = r"(\w[\w-]*(?:\.\w[\w-]*)*)"  # `me.tran` is one name; the last dot of "C:/Users/me." ends a sentence
 HOME_FOLDER = re.compile(
     rf"(?:(?i:{DRIVE}|{WSL})|(?<![\w.\\/-])[\\/]+Users)[\\/]+{ACCOUNT}"
-    rf"|(?<![\w.~-])/home/{ACCOUNT}"
+    rf"|(?<![\w.~-])/home/+{ACCOUNT}"
 )
 EXAMPLE_NAMES = {"me", "u", "you", "user", "name", "someone"}
 

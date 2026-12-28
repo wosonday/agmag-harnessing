@@ -27,14 +27,14 @@ Tốn công nhất lại là những câu **không hỏi người dùng khi bắ
 
 | Script | Nay làm được gì | Mục | Test |
 |---|---|---|---|
-| `scripts/check_guardrails.py` | Đọc brief đã commit; đọc mọi dòng thêm mới; kiểm cả việc chưa commit; chỉ cho qua đúng phần cấu hình đã duyệt | HI-01 đến HI-04, HI-12, HI-16, HI-50 đến HI-53, HI-78, HI-80 đến HI-87, HI-91 đến HI-95, HI-104 đến HI-109, HI-117 | `test_gate_reading`, `test_gate_config`, `test_gate_scope`, `test_guardrail_examples` |
-| `templates/check_review.py` | Đọc thẻ `class:` ở giữa dòng; đối chiếu kết luận với Blocker; chặn dữ liệu riêng tư; nhận ra mã đã đổi sau khi duyệt | HI-05 đến HI-08, HI-21, HI-54 đến HI-56, HI-90, HI-98, HI-100, HI-109, HI-110, HI-112 | `test_reviews`, `test_templates` |
+| `scripts/check_guardrails.py` | Đọc brief đã commit; đọc mọi dòng thêm mới; kiểm cả việc chưa commit; chỉ cho qua đúng phần cấu hình đã duyệt | HI-01 đến HI-04, HI-12, HI-16, HI-50 đến HI-53, HI-78, HI-80 đến HI-87, HI-91 đến HI-95, HI-104 đến HI-109, HI-117, HI-119, HI-121 | `test_gate_reading`, `test_gate_config`, `test_gate_scope`, `test_guardrail_examples` |
+| `templates/check_review.py` | Đọc thẻ `class:` ở giữa dòng; đối chiếu kết luận với Blocker; chặn dữ liệu riêng tư; nhận ra mã đã đổi sau khi duyệt | HI-05 đến HI-08, HI-21, HI-54 đến HI-56, HI-90, HI-98, HI-100, HI-109, HI-110, HI-112, HI-123 | `test_reviews`, `test_templates` |
 | `templates/ratchet_report.py` | Nêu tên các bản không đạt mà nó không đọc được thẻ | HI-09, HI-54, HI-89 | `test_reviews` |
 | `templates/check_notes.py` (mới) | Kiểm nhật ký và `HANDOFF.md` | HI-10, HI-14 | `test_notes` |
 | `templates/check_brief.py` | Từ chối mẫu như `src/**` trong `files_allowed` | HI-15 | `test_templates` |
 | `templates/build_review.py` (mới) | Dựng thư mục cho reviewer, dừng khi thiếu một file đã gọi tên | HI-22, HI-96, HI-101, HI-102 | `test_build_review` |
 | `templates/release_gate.py` (mới) | Chạy mọi cổng trước khi push; không bao giờ tự push | HI-20, HI-58, HI-96, HI-97, HI-99, HI-103, HI-110 | `test_release_gate` |
-| `templates/check_push.py`, `check_push.toml`, `pre-push` (mới) | Chặn phần nội bộ và dữ liệu riêng tư ngay trong `git push` | HI-60, HI-96, HI-98, HI-111, HI-113, HI-114 | `test_push` |
+| `templates/check_push.py`, `check_push.toml`, `pre-push` (mới) | Chặn phần nội bộ và dữ liệu riêng tư ngay trong `git push` | HI-60, HI-96, HI-98, HI-111, HI-113, HI-114, HI-120, HI-123 | `test_push` |
 | `scripts/wsl_agent.sh` | Ghi mọi lượt hỏng vào nhật ký của việc đó, kèm nguyên nhân; nhận cả đường dẫn tương đối | HI-57, HI-115 | `test_wsl_agent_impl` |
 | `scripts/codex_profiles.py` | Cho Codex ghi `.agents/log/`, brief vẫn chỉ đọc; bản sao lưu giữ quyền của file gốc | HI-59, HI-118 | `test_codex_profiles` |
 | `scripts/agm_run.sh`, `scripts/lint_harness.py` | Bỏ đường dẫn cá nhân, thêm mã lint `SEC002`; `SEC001` nhận thêm nhiều loại khóa | HI-13, HI-98, HI-111 | `test_harness_routing` |
@@ -281,7 +281,7 @@ Bản sửa của các mục trên được duyệt chéo ba vòng, mỗi vòng 
 - vòng hai: HI-112 đến HI-116;
 - vòng ba: HI-117 và những ca còn sót của HI-91, HI-98.
 
-HI-105 đến HI-111 và HI-118 không do lượt duyệt nào tìm ra. Chúng lộ ra khi làm theo từng bước của README trong kho tạm, khi thử với công cụ thật, khi tìm những dòng chưa test nào chạy tới, và khi tự đọc lại script. Mỗi mục dưới đây được tái hiện bằng test trước khi sửa.
+HI-105 đến HI-111, HI-118, HI-119 và HI-123 không do lượt duyệt nào tìm ra. Chúng lộ ra khi làm theo từng bước của README trong kho tạm, khi thử với công cụ thật và trong dự án thật, khi tìm những dòng chưa test nào chạy tới, và khi tự đọc lại script. HI-120 đến HI-122 do Gemini thấy trong hai vòng duyệt lần đầu đem các script này vào một dự án thật. Mỗi mục dưới đây được tái hiện trước khi sửa.
 
 Quy trình chỉ cho hai vòng không đạt, nên sau vòng ba không duyệt tiếp. Vì vậy bản sửa sau vòng ba **mới chỉ được kiểm bằng test**, chưa model nào khác đọc.
 
@@ -315,6 +315,11 @@ Quy trình chỉ cho hai vòng không đạt, nên sau vòng ba không duyệt t
 | HI-116 | Làm đúng bảng lệnh của cách hai kho thì `release_gate.py` báo thiếu nhật ký | Bảng ghi bước chép nhật ký sau bước chạy cổng | Chép nhật ký ngay khi gộp nhánh. Đã đi lại từng bước của bảng trong kho tạm |
 | HI-117 | Chữ `# boundary: io` nằm trong một **chuỗi** cùng dòng với `contextlib.suppress` cũng được tính là chú thích | Script tìm chữ trên cả dòng | Chỉ đọc chú thích thật, bằng bộ tách từ của Python. Cách đọc cũ và mới cho cùng kết quả trên gần 7.000 file Python thật |
 | HI-118 | Bản sao lưu `config.toml.bak-harness-*` cho mọi tài khoản trên máy đọc, trong khi `config.toml` chỉ cho chủ của nó | Script ghi nội dung ra một file mới, nên file mới có quyền mặc định | Chép cả quyền của file gốc. Lỗi chỉ lộ ra khi cài thật rồi xem quyền của file |
+| HI-119 | Hai kho và người dùng tự commit: `--worktree` luôn dừng với mã 2, `The following paths are ignored by one of your .gitignore files` | `git add` báo lỗi khi phải loại trừ một thư mục mà Git vốn đã bỏ qua, và ở cách hai kho thì `.agents/` luôn bị bỏ qua. Ba lượt đi thử trước không có tổ hợp này | Thêm mọi file, rồi trả thư mục của reviewer về như ở `HEAD`. Tổ hợp này nay có test và có một lượt đi thử riêng |
+| HI-120 | Một dòng ghi sai trong `check_push.toml` làm push đi qua mà không ai biết: thiếu ngoặc vuông, `docs\plans`, `./docs/plans`, `docs/plans/*`, đuôi địa chỉ thiếu `@`, `"\bACME\b"` trong ngoặc kép, chữ có dấu gõ kiểu tổ hợp | Dòng đó không khớp với thứ gì, hoặc khớp với mọi địa chỉ, mà script chỉ kiểm tên mục. Vòng duyệt đầu thấy hai ca, vòng sau thấy thêm hơn mười, nên phải viết thành luật (HI-62) | Dòng nào không thể khớp với thứ nó được viết ra để chặn thì là lỗi, và lỗi thì không push gì. Đường dẫn phải đúng như Git viết và không vừa công khai vừa nội bộ; đuôi địa chỉ là `@` và tên miền; mẫu tìm không được có ký tự xóa lùi. Chữ có dấu ở cả hai phía được đưa về một kiểu |
+| HI-121 | `--worktree` báo 0 lỗi, trong khi một file nội bộ đã được thêm bằng `git add --force` và sẽ vào commit kế tiếp | Cổng dựng danh sách file từ `HEAD` và từ thư mục. File đó chưa có trong `HEAD`, còn ở thư mục thì Git bỏ qua nó | Lấy từ index thật đúng những mục mà Git bỏ qua, rồi mới thêm thư mục như nó đang có. Không chép nguyên index thật, vì nó có thể mang cờ `assume-unchanged` giấu thay đổi; test giữ cả hai điều |
+| HI-122 | Lệnh chạy cổng trong `AGENTS.md` của dự án thoát mã 2 vì thiếu `--base`; câu về `release_gate.py` thì thiếu `--check` | Mẫu chỉ ghi tên script, nên người chép phải tự ghép lệnh | Mẫu ghi đủ cả hai lệnh, và test so chúng với README và với script |
+| HI-123 | `check_review.py` từ chối một bản duyệt vì chữ `/home/.../` trong đó; `check_push.py` cũng chặn chữ này. Ngược lại, `/home//<tên>/` lọt ở hai script | Mẫu cho Linux khác sáu kiểu kia: tên được bắt đầu bằng dấu chấm, và chỉ nhận một dấu gạch | Mọi kiểu theo cùng luật: tên bắt đầu bằng chữ, số hoặc gạch dưới, nhiều dấu gạch cũng được. Cả hai ca nằm trong bảng dùng chung cho test của cả ba script |
 
 **Đã thử, không phải lỗi** (để lần duyệt sau khỏi nêu lại):
 
@@ -325,6 +330,9 @@ Quy trình chỉ cho hai vòng không đạt, nên sau vòng ba không duyệt t
 - Một thư mục tên `BRANCHES.md/` được coi là ghi chú của điều phối viên. File trong đó vẫn phải có tên trong `files_allowed`, nếu không cổng báo `GUARD004`.
 - Dòng `let _ = x;` ở ngay dòng đầu của một file Rust có dấu BOM thì cổng không thấy, nhưng Rust không cho `let` đứng ngoài hàm.
 - Tên luật thêm vào sau `reason = "xem f()"` trong `#[expect(...)]` thì cổng không thấy, nhưng `rustc` báo lỗi: `reason` phải đứng cuối.
+- `--worktree` xét thư mục như nó đang có, không xét index. File đã `git add` rồi xóa khỏi thư mục, hoặc submodule chưa có thư mục, thì không thấy ở đây. Nếu chúng vẫn vào commit, `release_gate.py` báo commit khác bản đã duyệt.
+- `check_push.py` cho qua `Users/<tên>/x` và `home/<tên>/x` khi không có gì đứng trước, vì địa chỉ web và thư mục của dự án cũng viết như vậy (HI-113). Muốn chặn tên tài khoản của mình ở mọi dạng thì ghi nó vào `private_words`; file mẫu có ví dụ.
+- `check_push.toml` có hai chỗ chặn nhiều hơn cần thiết, không để lọt gì. Đuôi trong `public_addresses` được so đúng từng chữ, nên `@EXAMPLE.ORG` không nhận `dev@example.org`: hãy ghi đúng như `git log` hiện ra. Phần có dấu `[` trong tên, như `release[old]`, thì không khai được.
 - `wsl_agent.sh` tạo thư mục chứa file kết quả nếu chưa có. Đường dẫn đó do người gọi ghi ra, nên đây là điều họ muốn. Thư mục nhật ký thì khác: script không bao giờ tự tạo nó trong dự án.
 
 ## 3. Lỗi trong cách làm việc
@@ -441,7 +449,7 @@ Mọi việc dưới đây làm trong ngày 2026-12-26.
 
 - **Từng mục:** viết test trước, xem nó trượt đúng lý do, rồi mới sửa. Test chạy script như một chương trình riêng, trong kho git tạm.
 - **Test có bắt được lỗi không (HI-74):** cố ý làm hỏng các script ở hơn 250 chỗ, mỗi lần một chỗ. Lượt đầu có 17 chỗ hỏng mà test vẫn đạt; đã bổ sung test cho tới khi chỗ nào hỏng cũng có test đỏ.
-- **Làm theo hướng dẫn:** đi đúng từng bước của README trong kho tạm cho cả ba cách làm việc: mỗi việc một nhánh, người dùng tự commit, và hai kho. Lần nào cũng có một vòng duyệt không đạt hoặc một từ riêng tư, để xem cái phải đỏ có đỏ không.
+- **Làm theo hướng dẫn:** đi đúng từng bước của README trong kho tạm cho cả bốn cách làm việc: mỗi việc một nhánh hoặc người dùng tự commit, với một kho hoặc hai kho. Lần nào cũng có một vòng duyệt không đạt hoặc một từ riêng tư, để xem cái phải đỏ có đỏ không.
 - **Cổng cũ và cổng mới:** chạy cổng của `ef1f60c` và cổng mới trên 300 commit thật của năm dự án, chỉ đọc. Cổng mới chậm hơn khoảng 0,1 giây mỗi lần, 14 commit cho kết quả khác, và từng chỗ khác được mở ra xem:
   - bớt: 43 lần báo nhầm `try` chỉ có `finally` trong test (HI-16);
   - thêm: `suppress` không có thẻ (HI-03) và script kiểm tra bị sửa mà không ai duyệt (HI-85);
@@ -462,4 +470,4 @@ Mọi việc dưới đây làm trong ngày 2026-12-26.
 7. `agm` có bản riêng của nhiều quy tắc. Đổi tên lỗi, cách đọc bản duyệt hay cách đọc brief thì sửa cả kho `agm`, hoặc ghi vào [mục 1.2](#12-còn-mở).
 8. Ghi "Đã sửa" vào mục đó, và xóa phần văn bản mà script đã thay thế.
 
-**Thêm mục mới:** đặt vào đúng nhóm, dùng số tiếp theo (từ HI-119); ghi đủ hiện tượng, vì sao, cách sửa, test. Không ghi tên dự án, dữ liệu hay đường dẫn máy. Lỗi chưa tái hiện được thì ghi rõ là nghi ngờ.
+**Thêm mục mới:** đặt vào đúng nhóm, dùng số tiếp theo (từ HI-124); ghi đủ hiện tượng, vì sao, cách sửa, test. Không ghi tên dự án, dữ liệu hay đường dẫn máy. Lỗi chưa tái hiện được thì ghi rõ là nghi ngờ.

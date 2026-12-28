@@ -11,7 +11,9 @@ internal_parts = ["docs/superpowers"]
 
 # Regular expressions that must not be in anything new: names of customers, places, other projects. The script knows
 # only the addresses in commits and in your global Git settings: write every other private e-mail address here.
-# Upper and lower case are the same. Examples: 'my[\W_]{0,3}customer', '(?-i:\bACME\b)'
+# Use single quotes. Upper and lower case are the same. Examples: 'my[\W_]{0,3}customer', '(?-i:\bACME\b)'
+# Home folders are found as each system writes them. To stop your account name in every form, as in an archive listing,
+# add '(?:users|home)[\\/]+my-account\b'. That also stops web addresses such as /users/my-account.
 private_words = []
 
 # How the addresses of authors may end. Every other address stops the push.

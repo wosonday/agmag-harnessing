@@ -94,6 +94,13 @@ class ComparedStatesTests(GateTestCase):
         self.assertEqual(before, after)
         self.assertEqual(self.get_head(), head)
 
+        self.git("commit", "--quiet", "-m", "more", "src/app.py")
+        self.write("src/app.py", f"import re  {NOQA}\n")
+        for flag in ("assume-unchanged", "skip-worktree"):  # Git is told not to look at the file
+            self.git("update-index", f"--{flag}", "src/app.py")
+            self.assertEqual(self.get_findings("--worktree", base="HEAD"), expected, flag)
+            self.git("update-index", f"--no-{flag}", "src/app.py")
+
         self.write("src/new.py", "y = 1\n")
         self.write("src/app.py", "x = 2\n")
         self.assertEqual(self.get_findings("--worktree"), set())
@@ -232,6 +239,29 @@ class BriefTests(GateTestCase):
         self.commit("t-1: one file too many")
         self.check_scope("src/other.py")
         self.assertIn("internal repository", self.run_guard("--brief", BRIEF, base="main").stderr)
+
+        # The user commits personally. Git ignores all of .agents/, and with it the review of the last round.
+        self.write(".agents/reviews/t-1-1.md", "verdict: FAIL\n")
+        self.write("src/third.py", "z = 1\n")
+        expected = {("src/other.py", 1, "GUARD004"), ("src/third.py", 1, "GUARD004")}
+        self.assertEqual(self.get_findings("--worktree", "--brief", BRIEF, base="main"), expected)
+
+        # Added with --force, an internal file is a part of the next commit. One that is gone again is not.
+        published, gone, folder = ".agents/memory/published/số 1.md", ".agents/log/gone.md", ".agents/log/folder"
+        for name in (published, gone, folder):
+            self.write(name, "- D-001\n")
+        self.git("add", "--force", published, gone, folder)
+        for name in (gone, folder):
+            (self.root / name).unlink()
+        self.write(f"{folder}/a.md", "a folder took the place of the file\n")
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{self.get_head()},.agents/sub")
+        (self.root / ".agents/sub").mkdir()
+        expected |= {(published, 1, "GUARD003"), (published, 1, "GUARD004")}
+        expected |= {(".agents/sub", 1, "GUARD002"), (".agents/sub", 1, "GUARD004")}
+        for flags in ((), ("--repo", str(self.root / "src"))):
+            with self.subTest(flags=flags):
+                self.assertEqual(self.get_findings("--worktree", "--brief", BRIEF, *flags, base="main"), expected)
+        self.git("rm", "--quiet", "--cached", published, gone, folder, ".agents/sub")
 
         tree = self.root / "wt"  # a linked worktree shares the internal repository of the main folder
         self.git("worktree", "add", "--quiet", str(tree), "public-feat~1", "--detach")

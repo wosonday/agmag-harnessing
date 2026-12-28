@@ -105,7 +105,7 @@ class PushTests(unittest.TestCase):
 
     def test_a_clean_push_goes_through(self):
         """GitHub holds a private word already; only what is new counts."""
-        homes = "".join(write_paths(HOMES, "me", "You", "user.name", "your-name", "runner"))
+        homes = "".join(write_paths(HOMES, "me", "You", "user.name", "your-name", "runner", "..."))
         homes += "".join(write_paths((*NO_HOMES, "/home/NAME"), "about", "12"))
         self.commit(
             "thêm số", {"docs/số.md": homes + NO_KEYS, "docs/old.md": "a guide\n", "src/a.py": "acme = 'sơn'\n"}
@@ -228,6 +228,11 @@ class PushTests(unittest.TestCase):
             (SETTINGS.replace("private_words", "private_word"), "private_word"),
             (SETTINGS.replace("public_parts", "# public_parts"), "public_parts"),
             (SETTINGS.replace("sonlam", "(sonlam"), "check_push.toml"),
+            # Without brackets each letter would be an ending of its own, and an empty one is the end of every address.
+            (SETTINGS + 'public_addresses = "@users.noreply.github.com"', "public_addresses"),
+            (SETTINGS + 'public_addresses = ["@users.noreply.github.com", " "]', "public_addresses"),
+            (SETTINGS.replace('["Docs/plans/", "/src/Notes"]', '"Docs/plans/"'), "internal_parts"),
+            (SETTINGS.replace('"src"]', '"src", 1]'), "public_parts"),
             (SETTINGS + "[", "check_push.toml"),
             (None, "check_push.toml"),
         ):
@@ -238,6 +243,41 @@ class PushTests(unittest.TestCase):
                 self.assertNotIn("Traceback", self.shown)
         (self.work / TOOLS / "check_push.py").unlink()
         self.refuse()
+
+    def test_a_setting_that_can_match_nothing_is_a_mistake(self):
+        """It would let through what it was written for, and nobody would notice."""
+        path = self.work / TOOLS / "check_push.toml"
+        read = import_script("check_push").read_settings
+        good = [
+            "internal_parts = ['docs/plans', '/docs/plans/', 'docs/my plans', 'docs/.plans', 'src/a (1)']",
+            "public_addresses = ['@users.noreply.github.com', '@example.org']",
+            r"private_words = ['\bACME\b', 'a[*?]', '(?x) a  # b']",
+        ]
+        parts = (r"docs\plans", "./docs/plans", "docs/../plans", "docs//plans", " docs/plans", "docs/plans ", "/")
+        parts += ("docs/plans/*", "docs/pla?s", "docs/[p]lans", "docs/", "SRC")  # the last two are public parts
+        ends = (".com", "users.noreply.github.com", "me@example.org", "@", "@org", "@example.org ")
+        bad = [f"internal_parts = ['{part}']" for part in parts] + [f"public_addresses = ['{end}']" for end in ends]
+        bad += [r'private_words = ["\bACME\b"]']  # in double quotes, TOML reads \b as a backspace
+        bad += ["internal_parts = 'notes'", "private_words = ['']"]
+        for line in good + bad:
+            path.write_text(f'public_parts = ["docs", "src", ".github"]\n{line}\n', encoding="utf-8")
+            with self.subTest(line=line):
+                if line in good:
+                    read(path)
+                else:
+                    self.assertRaisesRegex(ValueError, line.partition(" ")[0], read, path)
+
+    def test_accents_can_be_written_in_two_ways(self):
+        folders = {"docs/Kế hoạch": "NFC", "docs/Dự toán": "NFD"}
+        names = [unicodedata.normalize(form, f"{folder}/a.md") for folder, form in folders.items()]
+        self.commit("plans", {name: f"{len(name)}: at Sơn Lâm\n" for name in names})
+        expected = {f"{folder}: not one of the public parts" for folder in folders}
+        expected |= {f"{name}: private word 1" for name in names}
+        for form in ("NFC", "NFD"):
+            settings = unicodedata.normalize(form, SETTINGS.replace('"Docs/plans/"', '", "'.join(folders).join('""')))
+            (self.work / TOOLS / "check_push.toml").write_text(settings, encoding="utf-8")
+            with self.subTest(settings=form):
+                self.assertEqual(self.refuse(), expected)
 
     def test_the_sample_settings_can_be_read(self):
         check_push = import_script("check_push")

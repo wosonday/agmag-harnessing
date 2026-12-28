@@ -60,6 +60,7 @@ HOMES = (
     "//wsl.localhost/Ubuntu/home/NAME/x",
     "/Users/NAME/x",  # macOS
     "/home/NAME/x",
+    "/home//NAME/x",
 )
 # Web addresses, and folders of a project.
 NO_HOMES = (

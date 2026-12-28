@@ -282,7 +282,7 @@ class IntegrationTests(unittest.TestCase):
                 self.assertNotIn("anna", str(issues))
                 (self.root / path).unlink()
         self.write("scripts/run.sh", f'a="$HOME/x" b="C:{users}me/x" c="{home}u/x" d="C:{users}<name>/x" e={home}$USER\n')
-        self.write("docs/guide.md", "# T\n\n" + "".join(write_paths(NO_HOMES, "anna") + write_paths(HOMES, "me", "You")))
+        self.write("docs/guide.md", "# T\n\n" + "".join(write_paths(NO_HOMES, "anna") + write_paths(HOMES, "me", "You", "...")))
         (self.root / "image.png").write_bytes(b"\0" + f"{home}anna/x".encode())
         (self.root / "old.txt").write_bytes(b"caf\xe9 in an old encoding\n")
         self.assertEqual(lint(self.root).issues, [])

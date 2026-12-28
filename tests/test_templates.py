@@ -2,6 +2,8 @@
 
 import io
 import json
+import re
+import shlex
 import sys
 import unittest
 from datetime import date
@@ -26,6 +28,24 @@ class TemplateStarterTests(unittest.TestCase):
         lines = (ROOT / "templates" / "AGENTS.md").read_text(encoding="utf-8").splitlines()
         self.assertLessEqual(len(lines), 80)
         self.assertGreaterEqual(len(lines), 15)
+
+    def test_the_gate_accepts_every_command_of_the_guides(self):
+        """A worker copies the command from AGENTS.md. One without --base stops before it has checked anything."""
+        parser = import_script("check_guardrails").build_parser()
+        found = {}
+        for guide in (*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md"), ROOT / "templates/AGENTS.md"):
+            text = guide.read_text(encoding="utf-8").replace("<ID>", "t-1").replace("<base>", "main")
+            for options in re.findall(r"python -B scripts/check_guardrails\.py ([^`\n]+)", text):
+                with self.subTest(guide=guide.name, options=options):
+                    parser.parse_args(shlex.split(options))
+                found.setdefault(guide.name, []).append(options)
+        self.assertLessEqual({"AGENTS.md", "README.md"}, found.keys())
+
+    def test_the_template_names_the_whole_command_before_a_push(self):
+        """Without --check the release gate only prints how to call it."""
+        command = re.search(r"python -B scripts/release_gate\.py .+", (ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("--check", command[0])
+        self.assertIn(f"`{command[0]}`", (ROOT / "templates/AGENTS.md").read_text(encoding="utf-8"))
 
 
 class CheckBriefTests(unittest.TestCase):

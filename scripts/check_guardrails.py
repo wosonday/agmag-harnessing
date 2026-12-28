@@ -119,10 +119,13 @@ class GateError(RuntimeError):
     """The check cannot run, so there is no result to trust."""
 
 
-def call_git(repo: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[bytes]:
+def call_git(
+    repo: Path, *args: str, env: dict[str, str] | None = None, data: bytes | None = None
+) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
         ["git", *args],
         cwd=repo,
+        input=data,
         env={**os.environ, **(env or {})},
         capture_output=True,
         check=False,
@@ -130,9 +133,9 @@ def call_git(repo: Path, *args: str, env: dict[str, str] | None = None) -> subpr
     )
 
 
-def run_git(repo: Path, *args: str, env: dict[str, str] | None = None) -> bytes:
+def run_git(repo: Path, *args: str, env: dict[str, str] | None = None, data: bytes | None = None) -> bytes:
     """Run git and return its output; a failed command stops the whole check."""
-    result = call_git(repo, *args, env=env)
+    result = call_git(repo, *args, env=env, data=data)
     if result.returncode != 0:
         stderr = result.stderr.decode("utf-8", errors="replace").strip()
         raise GateError(stderr or f"git {args[0]} exited with {result.returncode}")
@@ -169,11 +172,18 @@ def get_start(repo: Path, args: argparse.Namespace, base: str, head: str) -> str
 def commit_worktree(repo: Path) -> str:
     """Store the files of the folder, without the notes of the reviewer, as a commit that no branch points to."""
     head_tree = run_git(repo, "rev-parse", "HEAD^{tree}").strip()
-    paths = (":/", *(f":(exclude,top){folder}" for folder in REVIEWER_FOLDERS))
+    notes = [f":(top){folder}" for folder in REVIEWER_FOLDERS]
     with TemporaryDirectory(prefix="guardrails-") as folder:
         index = {"GIT_INDEX_FILE": str(Path(folder) / "index")}
         run_git(repo, "read-tree", "HEAD", env=index)
-        run_git(repo, "add", "--all", "--", *paths, env=index)
+        # What was added with --force is a part of the next commit, although Git ignores it. Only these entries come
+        # from the real index: a copy of it could hold flags that hide a change.
+        ignored = ("--cached", "--ignored", "--exclude-standard", ":/")
+        forced = run_git(repo, "ls-files", "-z", "--stage", "--full-name", *ignored)
+        run_git(repo, "update-index", "-z", "--index-info", env=index, data=forced)
+        run_git(repo, "add", "--all", ":/", env=index)
+        # `git add` with :(exclude) stops when Git ignores .agents/, as it does with two repositories in one folder.
+        run_git(repo, "reset", "--quiet", "HEAD", "--", *notes, env=index)
         tree = run_git(repo, "write-tree", env=index).strip()
     if tree == head_tree:
         return resolve_commit(repo, "--head", "HEAD")

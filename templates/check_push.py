@@ -34,7 +34,7 @@ WSL = r"\bwsl(?:\$|\.localhost)[\\/]+[\w.-]+[\\/]+home"
 # folder in one way, at the start of a path; /users/12 and app/home/a are web addresses.
 HOME = (
     rf"(?:{DRIVE}|{WSL})[\\/]+{NOBODY}\w"
-    rf"|(?<![\w.-])(?-i:/Users/+{NOBODY}\w|/home/+{NOBODY}[\w.-]+/)"
+    rf"|(?<![\w.-])(?-i:/Users/+{NOBODY}\w|/home/+{NOBODY}\w[\w.-]*/)"
 )
 PERSON_RE = re.compile(r"^(?:author|committer|tagger) .*<(.+)>", re.MULTILINE)
 
@@ -47,9 +47,33 @@ class Settings:
     public_addresses: list[str] = field(default_factory=lambda: ["@users.noreply.github.com"])  # how these may end
 
 
+def normalize(text: str) -> str:
+    """Letters with accents can be written in two ways; return the shorter one."""
+    return unicodedata.normalize("NFC", text)
+
+
 def read_settings(path: Path) -> Settings:
-    settings = Settings(**tomllib.loads(path.read_text(encoding="utf-8-sig")))
+    """Read the settings. A line that can match nothing lets through what it was written for, so it is an error."""
+    settings = Settings(**tomllib.loads(normalize(path.read_text(encoding="utf-8-sig"))))
+    for name, words in vars(settings).items():
+        # Without brackets a text is a row of single letters, and every address ends with an empty text.
+        if not isinstance(words, list) or not all(isinstance(word, str) and word.strip() for word in words):
+            raise ValueError(f'{name} must be a list of words, such as ["docs", "src"]')
+    for name in ("public_parts", "internal_parts"):
+        for part in getattr(settings, name):
+            folders = part.removeprefix("/").removesuffix("/").split("/")
+            if any(folder in ("", ".", "..") or re.search(r"^\s|\s$|[\\*?\[]", folder) for folder in folders):
+                raise ValueError(f"{name}: {part!r} is not a path as Git writes it, such as docs/plans")
+    public = {part.strip("/").lower() for part in settings.public_parts}
+    for part in settings.internal_parts:
+        if part.strip("/").lower() in public:
+            raise ValueError(f"internal_parts: {part!r} is a public part too")
+    for ending in settings.public_addresses:
+        if not re.fullmatch(r"@[\w-]+(?:\.[\w-]+)+", ending):
+            raise ValueError(f"public_addresses: {ending!r} is not the end of an address, such as @example.org")
     for word in settings.private_words:
+        if "\b" in word:
+            raise ValueError(f"private_words: {word!r} holds a backspace; write it in single quotes")
         re.compile(word)
     return settings
 
@@ -83,6 +107,7 @@ def read_new_objects(new: list[str]) -> Iterator[tuple[str, str, str]]:
 
 def get_part(name: str, settings: Settings) -> str:
     """Return the internal folder that a name is or lies in, or else the part at the top of the repository."""
+    name = normalize(name)
     for folder in (part.strip("/") for part in settings.internal_parts):
         if f"{name}/".lower().startswith(f"{folder}/".lower()):
             return folder
@@ -126,7 +151,7 @@ def find_problems(remote: str, updates: str, settings: Settings) -> list[str]:
         f"{name}: {what}"
         for name, text in texts
         for what, word in private.items()
-        if word and re.search(word, unicodedata.normalize("NFC", text), re.IGNORECASE)
+        if word and re.search(word, normalize(text), re.IGNORECASE)
     }
     parts = {get_part(name, settings) for name in names} - {part.strip("/") for part in settings.public_parts}
     return sorted(found | {f"{part}: not one of the public parts" for part in parts})
